@@ -1,0 +1,36 @@
+package com.pkonto.finledger.controller;
+
+import com.pkonto.finledger.dto.CreateAccountRequest;
+import com.pkonto.finledger.entity.Account;
+import com.pkonto.finledger.service.AccountService;
+import jakarta.validation.Valid;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+
+@RestController
+//Request accounts through api to db
+@RequestMapping("/api/accounts")
+public class AccountController {
+    private final AccountService accountService;
+
+    public AccountController(AccountService accountService){
+    this.accountService=accountService;
+    }
+
+    @PostMapping
+    public Account createAccount(
+    @Valid@RequestBody CreateAccountRequest request){
+     return accountService.createAccount(request.getOwner(),
+        request.getCurrency());
+    }
+
+    @GetMapping
+    public List<Account> getAllAccounts(){
+        return accountService.getAllAccounts();
+    }
+    @GetMapping({"/{id}"})
+    public Account getAccountById(@PathVariable Long id){
+        return accountService.getAccountById(id);
+    }
+}

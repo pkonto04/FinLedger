@@ -1,0 +1,19 @@
+POST http://localhost:8080/api/accounts
+Content-Type: application/json
+
+{
+  "owner": "Demo User",
+  "currency": "EUR"
+}
+
+###
+
+GET http://localhost:8080/api/accounts
+
+###
+
+GET http://localhost:8080/api/accounts/1
+
+###
+
+GET http://localhost:8080/api/accounts/999
