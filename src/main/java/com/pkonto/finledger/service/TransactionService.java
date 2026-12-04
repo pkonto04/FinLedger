@@ -10,6 +10,9 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
+import java.util.List;
+import com.pkonto.finledger.dto.TransactionResponse;
+import java.util.List;
 
 @Service
 public class TransactionService {
@@ -20,6 +23,17 @@ public class TransactionService {
     public TransactionService(TransactionRepository transactionRepository,AccountRepository accountRepository){
         this.transactionRepository=transactionRepository;
         this.accountRepository=accountRepository;
+    }
+    public List<TransactionResponse> getTransactionsForAccount(Long accountId) {
+
+        if (!accountRepository.existsById(accountId)) {
+            throw new ResponseStatusException(
+                    HttpStatus.NOT_FOUND,
+                    "Account not found"
+            );
+        }
+
+        return transactionRepository.findByAccountIdOrderByCreatedAtDesc(accountId).stream().map(TransactionResponse::new).toList();
     }
 
     @Transactional

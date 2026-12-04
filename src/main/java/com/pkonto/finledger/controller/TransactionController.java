@@ -5,6 +5,9 @@ import com.pkonto.finledger.entity.Transaction;
 import com.pkonto.finledger.service.TransactionService;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;
+import java.util.List;
+import com.pkonto.finledger.dto.TransactionResponse;
+
 
 @RestController
 @RequestMapping("/api/accounts/{accountId}/transactions")
@@ -17,10 +20,19 @@ public class TransactionController {
     }
 
     @PostMapping
-    public Transaction createTransaction(
+    public TransactionResponse createTransaction(
             @PathVariable Long accountId,
             @Valid @RequestBody CreateTransactionRequest request) {
 
-        return transactionService.createTransaction(accountId, request);
+        Transaction transaction =
+                transactionService.createTransaction(accountId, request);
+
+        return new TransactionResponse(transaction);
+    }
+    @GetMapping
+    public List<TransactionResponse> getTransactions(
+            @PathVariable Long accountId) {
+
+        return transactionService.getTransactionsForAccount(accountId);
     }
 }

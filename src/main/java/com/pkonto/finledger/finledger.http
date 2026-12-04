@@ -1,3 +1,4 @@
+### Create account
 POST http://localhost:8080/api/accounts
 Content-Type: application/json
 
@@ -6,14 +7,58 @@ Content-Type: application/json
   "currency": "EUR"
 }
 
-###
 
+### Get all accounts
 GET http://localhost:8080/api/accounts
 
-###
 
+### Get account by ID
 GET http://localhost:8080/api/accounts/1
 
-###
 
+### Credit account
+POST http://localhost:8080/api/accounts/1/transactions
+Content-Type: application/json
+
+{
+  "amount": 1000.00,
+  "type": "CREDIT"
+}
+
+
+### Debit account
+POST http://localhost:8080/api/accounts/1/transactions
+Content-Type: application/json
+
+{
+  "amount": 250.00,
+  "type": "DEBIT"
+}
+
+
+### Get transaction history
+GET http://localhost:8080/api/accounts/1/transactions
+
+### Transfer between accounts
+POST http://localhost:8080/api/transfers
+Content-Type: application/json
+
+{
+  "fromAccountId": 1,
+  "toAccountId": 2,
+  "amount": 200.00
+}
+
+
+
+### Missing account -> expect 404
 GET http://localhost:8080/api/accounts/999
+
+### Insufficient funds -> expect 400
+POST http://localhost:8080/api/accounts/1/transactions
+Content-Type: application/json
+
+{
+  "amount": 999999.00,
+  "type": "DEBIT"
+}
