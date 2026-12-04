@@ -38,4 +38,11 @@ public class Account {
     public String getCurrency(){
         return currency;
     }
+
+    public void credit(BigDecimal amount){
+        this.balance=this.balance.add(amount);
+    }
+    public void debit(BigDecimal amount){
+        this.balance=this.balance.subtract(amount);
+    }
 }
