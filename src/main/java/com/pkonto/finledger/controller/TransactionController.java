@@ -8,6 +8,8 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 import com.pkonto.finledger.dto.TransactionResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 
 @Tag(
         name = "Transactions",
@@ -24,14 +26,19 @@ public class TransactionController {
     }
 
     @PostMapping
-    public TransactionResponse createTransaction(
+    public ResponseEntity<TransactionResponse> createTransaction(
             @PathVariable Long accountId,
             @Valid @RequestBody CreateTransactionRequest request) {
 
         Transaction transaction =
                 transactionService.createTransaction(accountId, request);
 
-        return new TransactionResponse(transaction);
+        TransactionResponse response =
+                new TransactionResponse(transaction);
+
+        return ResponseEntity
+                .status(HttpStatus.CREATED)
+                .body(response);
     }
     @GetMapping
     public List<TransactionResponse> getTransactions(

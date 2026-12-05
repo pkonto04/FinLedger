@@ -53,7 +53,7 @@ class FinLedgerIntegrationTest {
                                         }
                                         """)
                 )
-                .andExpect(status().isOk())
+                .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.owner")
                         .value("Integration User"))
                 .andExpect(jsonPath("$.currency")
@@ -110,7 +110,7 @@ class FinLedgerIntegrationTest {
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(requestBody)
                 )
-                .andExpect(status().isOk());
+                .andExpect(status().isNoContent());
 
         Account updatedFrom =
                 accountRepository

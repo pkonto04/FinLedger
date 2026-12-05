@@ -5,6 +5,7 @@ import com.pkonto.finledger.service.TransferService;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import org.springframework.http.ResponseEntity;
 
 @Tag(
         name = "Transfers",
@@ -21,9 +22,11 @@ public class TransferController {
     }
 
     @PostMapping
-    public void transfer(
+    public ResponseEntity<Void> transfer(
             @Valid @RequestBody TransferRequest request) {
 
         transferService.transfer(request);
+
+        return ResponseEntity.noContent().build();
     }
 }

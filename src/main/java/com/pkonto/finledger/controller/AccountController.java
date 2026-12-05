@@ -6,8 +6,13 @@ import com.pkonto.finledger.service.AccountService;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 
 import java.util.List;
+
+
+
 
 @Tag(
         name = "Accounts",
@@ -16,7 +21,9 @@ import java.util.List;
 @RestController
 //Request accounts through api to db
 @RequestMapping("/api/accounts")
+
 public class AccountController {
+
     private final AccountService accountService;
 
     public AccountController(AccountService accountService){
@@ -24,11 +31,19 @@ public class AccountController {
     }
 
     @PostMapping
-    public Account createAccount(
-    @Valid@RequestBody CreateAccountRequest request){
-     return accountService.createAccount(request.getOwner(),
-        request.getCurrency());
+    public ResponseEntity<Account> createAccount(
+            @Valid @RequestBody CreateAccountRequest request) {
+
+        Account account = accountService.createAccount(
+                request.getOwner(),
+                request.getCurrency()
+        );
+
+        return ResponseEntity
+                .status(HttpStatus.CREATED)
+                .body(account);
     }
+
 
     @GetMapping
     public List<Account> getAllAccounts(){
