@@ -1,6 +1,5 @@
 package com.pkonto.finledger;
 
-import org.junit.jupiter.api.Test;
 import com.pkonto.finledger.dto.CreateTransactionRequest;
 import com.pkonto.finledger.entity.Account;
 import com.pkonto.finledger.entity.Transaction;

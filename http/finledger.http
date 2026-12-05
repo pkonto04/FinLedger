@@ -62,3 +62,22 @@ Content-Type: application/json
   "amount": 999999.00,
   "type": "DEBIT"
 }
+
+### Transfer to the same account -> expect 400
+POST http://localhost:8080/api/transfers
+Content-Type: application/json
+
+{
+  "fromAccountId": 1,
+  "toAccountId": 1,
+  "amount": 10.00
+}
+
+### Validation error (amount below 0.01) -> expect 400
+POST http://localhost:8080/api/accounts/1/transactions
+Content-Type: application/json
+
+{
+  "amount": 0,
+  "type": "CREDIT"
+}
