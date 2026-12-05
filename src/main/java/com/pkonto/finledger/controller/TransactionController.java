@@ -7,8 +7,12 @@ import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;
 import java.util.List;
 import com.pkonto.finledger.dto.TransactionResponse;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
-
+@Tag(
+        name = "Transactions",
+        description = "Credit, debit and retrieve account transactions"
+)
 @RestController
 @RequestMapping("/api/accounts/{accountId}/transactions")
 public class TransactionController {

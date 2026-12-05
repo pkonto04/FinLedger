@@ -5,9 +5,14 @@ import com.pkonto.finledger.entity.Account;
 import com.pkonto.finledger.service.AccountService;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import java.util.List;
 
+@Tag(
+        name = "Accounts",
+        description = "Create and retrieve financial accounts"
+)
 @RestController
 //Request accounts through api to db
 @RequestMapping("/api/accounts")
