@@ -1,0 +1,31 @@
+services:
+  postgres:
+    image: postgres:19
+    environment:
+      POSTGRES_DB: finledger
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: Kata4life!
+    ports:
+      - "5433:5432"
+    volumes:
+      - finledger-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d finledger"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  app:
+    build: .
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/finledger
+      DB_USERNAME: postgres
+      DB_PASSWORD: Kata4life!
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  finledger-data:
