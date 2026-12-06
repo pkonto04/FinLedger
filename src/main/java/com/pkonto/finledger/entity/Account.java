@@ -17,6 +17,11 @@ public class Account {
     private BigDecimal balance;
     private String currency;
 
+    // Optimistic locking: Hibernate increments this on every update and
+    // rejects an update if someone else changed the row since it was read.
+    @Version
+    private Long version;
+
     public Account(){}
 
     public Account(String owner, BigDecimal balance, String currency){
@@ -37,6 +42,7 @@ public class Account {
     public String getCurrency(){
         return currency;
     }
+    public Long getVersion() { return version; }
 
     public void credit(BigDecimal amount){
         this.balance=this.balance.add(amount);
