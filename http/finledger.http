@@ -94,3 +94,9 @@ Idempotency-Key: manual-test-002
 }
 ### Reverse a transfer
 POST http://localhost:8080/api/transfers/6dd1e7b8-a05b-486d-9a62-8cf8da75fed0/reversal
+
+### Transaction history, page 2, 5 per page
+GET http://localhost:8080/api/accounts/1/transactions?page=1&size=5
+
+### Only debits
+GET http://localhost:8080/api/accounts/1/transactions?type=DEBIT

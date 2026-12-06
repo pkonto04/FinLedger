@@ -8,13 +8,20 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.dao.OptimisticLockingFailureException;
-
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import java.util.stream.Collectors;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
 
+    // Wrong type in a URL or query parameter, e.g. ?type=REFUND, ?page=abc, a malformed UUID
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ApiError> handleTypeMismatch(
+            MethodArgumentTypeMismatchException exception) {
+
+        return badRequest("Invalid value for parameter '" + exception.getName() + "'");
+    }
 
     // Two requests updated the same account at the same time; this one lost.
     // Nothing was changed, so the client can safely retry.

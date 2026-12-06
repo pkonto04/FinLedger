@@ -12,6 +12,11 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import com.pkonto.finledger.dto.TransactionResponse;
 import java.util.List;
+import com.pkonto.finledger.dto.PageResponse;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 
 @Service
 public class TransactionService {
@@ -23,7 +28,25 @@ public class TransactionService {
         this.transactionRepository=transactionRepository;
         this.accountRepository=accountRepository;
     }
-    public List<TransactionResponse> getTransactionsForAccount(Long accountId) {
+    private static final int MAX_PAGE_SIZE = 100;
+
+    @Transactional(readOnly = true)
+    public PageResponse<TransactionResponse> getTransactionsForAccount(
+            Long accountId, TransactionType type, int page, int size) {
+
+        if (page < 0) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "page must be 0 or greater"
+            );
+        }
+
+        if (size < 1 || size > MAX_PAGE_SIZE) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "size must be between 1 and " + MAX_PAGE_SIZE
+            );
+        }
 
         if (!accountRepository.existsById(accountId)) {
             throw new ResponseStatusException(
@@ -32,7 +55,15 @@ public class TransactionService {
             );
         }
 
-        return transactionRepository.findByAccountIdOrderByCreatedAtDesc(accountId).stream().map(TransactionResponse::new).toList();
+        // Newest first; id breaks ties so pages never overlap or skip rows
+        Pageable pageable = PageRequest.of(page, size,
+                Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id")));
+
+        Page<Transaction> result = (type == null)
+                ? transactionRepository.findByAccountId(accountId, pageable)
+                : transactionRepository.findByAccountIdAndType(accountId, type, pageable);
+
+        return PageResponse.from(result.map(TransactionResponse::new));
     }
 
     @Transactional
