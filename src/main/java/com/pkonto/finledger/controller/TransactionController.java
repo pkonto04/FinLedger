@@ -10,6 +10,7 @@ import com.pkonto.finledger.dto.TransactionResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import com.pkonto.finledger.service.OptimisticLockRetry;
 
 @Tag(
         name = "Transactions",
@@ -20,9 +21,12 @@ import org.springframework.http.ResponseEntity;
 public class TransactionController {
 
     private final TransactionService transactionService;
+    private final OptimisticLockRetry retry;
 
-    public TransactionController(TransactionService transactionService) {
+    public TransactionController(TransactionService transactionService,
+                                 OptimisticLockRetry retry) {
         this.transactionService = transactionService;
+        this.retry = retry;
     }
 
     @PostMapping
@@ -30,8 +34,8 @@ public class TransactionController {
             @PathVariable Long accountId,
             @Valid @RequestBody CreateTransactionRequest request) {
 
-        Transaction transaction =
-                transactionService.createTransaction(accountId, request);
+        Transaction transaction = retry.call(() ->
+                transactionService.createTransaction(accountId, request));
 
         TransactionResponse response =
                 new TransactionResponse(transaction);
