@@ -10,6 +10,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
+import java.util.UUID;
 
 @Service
 public class TransferService {
@@ -26,7 +27,7 @@ public class TransferService {
     }
 
     @Transactional
-    public void transfer(TransferRequest request) {
+    public UUID transfer(TransferRequest request) {
 
         if (request.getFromAccountId().equals(request.getToAccountId())) {
             throw new ResponseStatusException(
@@ -77,19 +78,25 @@ public class TransferService {
         accountRepository.save(fromAccount);
         accountRepository.save(toAccount);
 
+        UUID transferReferenceId = UUID.randomUUID();
+
         Transaction debitTransaction = new Transaction(
                 request.getAmount(),
                 TransactionType.DEBIT,
-                fromAccount
+                fromAccount,
+                transferReferenceId
         );
 
         Transaction creditTransaction = new Transaction(
                 request.getAmount(),
                 TransactionType.CREDIT,
-                toAccount
+                toAccount,
+                transferReferenceId
         );
 
         transactionRepository.save(debitTransaction);
         transactionRepository.save(creditTransaction);
+
+        return transferReferenceId;
     }
 }

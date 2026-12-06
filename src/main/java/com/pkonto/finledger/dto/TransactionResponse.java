@@ -5,6 +5,7 @@ import com.pkonto.finledger.enums.TransactionType;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.UUID;
 
 public class TransactionResponse {
 
@@ -13,6 +14,7 @@ public class TransactionResponse {
     private TransactionType type;
     private LocalDateTime createdAt;
     private Long accountId;
+    private UUID transferReferenceId;
 
     public TransactionResponse(Transaction transaction) {
         this.id = transaction.getId();
@@ -20,6 +22,7 @@ public class TransactionResponse {
         this.type = transaction.getType();
         this.createdAt = transaction.getCreatedAt();
         this.accountId = transaction.getAccount().getId();
+        this.transferReferenceId = transaction.getTransferReferenceId();
     }
 
     public Long getId() {
@@ -41,4 +44,6 @@ public class TransactionResponse {
     public Long getAccountId() {
         return accountId;
     }
+
+    public UUID getTransferReferenceId() { return transferReferenceId;}
 }

@@ -110,7 +110,8 @@ class FinLedgerIntegrationTest {
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(requestBody)
                 )
-                .andExpect(status().isNoContent());
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.transferReferenceId").exists());
 
         Account updatedFrom =
                 accountRepository

@@ -4,9 +4,11 @@ import com.pkonto.finledger.enums.TransactionType;
 import jakarta.persistence.*;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.UUID;
 
 @Entity
 @Table(name="transactions")
+
 public class Transaction {
     @Id
     @GeneratedValue(strategy= GenerationType.IDENTITY)
@@ -23,16 +25,26 @@ public class Transaction {
     @JoinColumn(name="account_id")
     private Account account;
 
+    // Shared by the DEBIT and CREDIT legs of one transfer; null for plain credits/debits
+    @Column(name = "transfer_reference_id")
+    private UUID transferReferenceId;
+
+
     public Transaction(){
 
     }
-    public Transaction(BigDecimal amount,TransactionType type,Account account){
-        this.amount=amount;
-        this.type=type;
-        this.account=account;
-        this.createdAt=LocalDateTime.now();
+    public Transaction(BigDecimal amount, TransactionType type, Account account) {
+        this(amount, type, account, null);
     }
 
+    public Transaction(BigDecimal amount, TransactionType type, Account account,
+                       UUID transferReferenceId) {
+        this.amount = amount;
+        this.type = type;
+        this.account = account;
+        this.transferReferenceId = transferReferenceId;
+        this.createdAt = LocalDateTime.now();
+    }
     //getters
 
     public Account getAccount(){
@@ -50,4 +62,5 @@ public class Transaction {
     public TransactionType getType(){
         return type;
     }
+    public UUID getTransferReferenceId() { return transferReferenceId;}
 }

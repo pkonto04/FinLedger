@@ -2,6 +2,7 @@ package com.pkonto.finledger.service;
 
 import com.pkonto.finledger.dto.TransferRequest;
 import org.springframework.stereotype.Service;
+import java.util.UUID;
 
 /** Transfers with automatic retry on optimistic-lock conflicts. Not @Transactional on purpose. */
 @Service
@@ -15,7 +16,7 @@ public class RetryingTransferService {
         this.retry = retry;
     }
 
-    public void transfer(TransferRequest request) {
-        retry.run(() -> transferService.transfer(request));
+    public UUID transfer(TransferRequest request) {
+        return retry.call(() -> transferService.transfer(request));
     }
 }
