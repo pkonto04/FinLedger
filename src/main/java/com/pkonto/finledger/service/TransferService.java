@@ -1,5 +1,6 @@
 package com.pkonto.finledger.service;
 
+import com.pkonto.finledger.dto.ReversalResponse;
 import com.pkonto.finledger.dto.TransferRequest;
 import com.pkonto.finledger.entity.Account;
 import com.pkonto.finledger.entity.Transaction;
@@ -10,6 +11,9 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
+
+import java.math.BigDecimal;
+import java.util.List;
 import java.util.UUID;
 
 @Service
@@ -28,8 +32,69 @@ public class TransferService {
 
     @Transactional
     public UUID transfer(TransferRequest request) {
+        return executeTransfer(
+                request.getFromAccountId(),
+                request.getToAccountId(),
+                request.getAmount(),
+                null
+        );
+    }
 
-        if (request.getFromAccountId().equals(request.getToAccountId())) {
+    /**
+     * Undoes a transfer by recording an opposite transfer. History is never edited or deleted.
+     */
+    @Transactional
+    public ReversalResponse reverse(UUID originalReferenceId) {
+
+        List<Transaction> legs =
+                transactionRepository.findByTransferReferenceId(originalReferenceId);
+
+        if (legs.isEmpty()) {
+            throw new ResponseStatusException(
+                    HttpStatus.NOT_FOUND,
+                    "Transfer not found"
+            );
+        }
+
+        Transaction debitLeg = findLeg(legs, TransactionType.DEBIT);
+        Transaction creditLeg = findLeg(legs, TransactionType.CREDIT);
+
+        if (debitLeg.getReversesTransferReferenceId() != null) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "A reversal cannot itself be reversed"
+            );
+        }
+
+        if (transactionRepository.existsByReversesTransferReferenceId(originalReferenceId)) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Transfer has already been reversed"
+            );
+        }
+
+        // Money goes back: original receiver -> original sender
+        Long fromAccountId = creditLeg.getAccount().getId();
+        Long toAccountId = debitLeg.getAccount().getId();
+        BigDecimal amount = debitLeg.getAmount();
+
+        UUID reversalReferenceId =
+                executeTransfer(fromAccountId, toAccountId, amount, originalReferenceId);
+
+        return new ReversalResponse(
+                reversalReferenceId,
+                originalReferenceId,
+                fromAccountId,
+                toAccountId,
+                amount
+        );
+    }
+
+    // Shared by transfers and reversals: same validations, same locking, same ledger entries
+    private UUID executeTransfer(Long fromAccountId, Long toAccountId,
+                                 BigDecimal amount, UUID reversesReferenceId) {
+
+        if (fromAccountId.equals(toAccountId)) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
                     "Cannot transfer to the same account"
@@ -37,7 +102,7 @@ public class TransferService {
         }
 
         Account fromAccount = accountRepository
-                .findById(request.getFromAccountId())
+                .findById(fromAccountId)
                 .orElseThrow(() ->
                         new ResponseStatusException(
                                 HttpStatus.NOT_FOUND,
@@ -46,7 +111,7 @@ public class TransferService {
                 );
 
         Account toAccount = accountRepository
-                .findById(request.getToAccountId())
+                .findById(toAccountId)
                 .orElseThrow(() ->
                         new ResponseStatusException(
                                 HttpStatus.NOT_FOUND,
@@ -54,49 +119,44 @@ public class TransferService {
                         )
                 );
 
-        if (!fromAccount.getCurrency()
-                .equals(toAccount.getCurrency())) {
-
+        if (!fromAccount.getCurrency().equals(toAccount.getCurrency())) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
                     "Accounts must use the same currency"
             );
         }
 
-        if (fromAccount.getBalance()
-                .compareTo(request.getAmount()) < 0) {
-
+        if (fromAccount.getBalance().compareTo(amount) < 0) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
                     "Insufficient funds"
             );
         }
 
-        fromAccount.debit(request.getAmount());
-        toAccount.credit(request.getAmount());
+        fromAccount.debit(amount);
+        toAccount.credit(amount);
 
         accountRepository.save(fromAccount);
         accountRepository.save(toAccount);
 
         UUID transferReferenceId = UUID.randomUUID();
 
-        Transaction debitTransaction = new Transaction(
-                request.getAmount(),
-                TransactionType.DEBIT,
-                fromAccount,
-                transferReferenceId
-        );
+        transactionRepository.save(new Transaction(
+                amount, TransactionType.DEBIT, fromAccount,
+                transferReferenceId, reversesReferenceId));
 
-        Transaction creditTransaction = new Transaction(
-                request.getAmount(),
-                TransactionType.CREDIT,
-                toAccount,
-                transferReferenceId
-        );
-
-        transactionRepository.save(debitTransaction);
-        transactionRepository.save(creditTransaction);
+        transactionRepository.save(new Transaction(
+                amount, TransactionType.CREDIT, toAccount,
+                transferReferenceId, reversesReferenceId));
 
         return transferReferenceId;
+    }
+
+    private static Transaction findLeg(List<Transaction> legs, TransactionType type) {
+        return legs.stream()
+                .filter(t -> t.getType() == type)
+                .findFirst()
+                .orElseThrow(() -> new IllegalStateException(
+                        "Transfer is missing its " + type + " leg"));
     }
 }

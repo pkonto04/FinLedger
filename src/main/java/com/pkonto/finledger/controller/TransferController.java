@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.UUID;
+import com.pkonto.finledger.dto.ReversalResponse;
 
 @Tag(
         name = "Transfers",
@@ -58,5 +59,15 @@ public class TransferController {
                 .status(HttpStatus.CREATED)
                 .header("Idempotent-Replayed", String.valueOf(result.replayed()))
                 .body(result.response());
+    }
+    @PostMapping("/{transferReferenceId}/reversal")
+    public ResponseEntity<ReversalResponse> reverse(
+            @PathVariable UUID transferReferenceId) {
+
+        ReversalResponse response = retryingTransferService.reverse(transferReferenceId);
+
+        return ResponseEntity
+                .status(HttpStatus.CREATED)
+                .body(response);
     }
 }

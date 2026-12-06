@@ -92,3 +92,5 @@ Idempotency-Key: manual-test-002
   "toAccountId": 2,
   "amount": 50.00
 }
+### Reverse a transfer
+POST http://localhost:8080/api/transfers/6dd1e7b8-a05b-486d-9a62-8cf8da75fed0/reversal

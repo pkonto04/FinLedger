@@ -15,6 +15,7 @@ public class TransactionResponse {
     private LocalDateTime createdAt;
     private Long accountId;
     private UUID transferReferenceId;
+    private UUID reversesTransferReferenceId;
 
     public TransactionResponse(Transaction transaction) {
         this.id = transaction.getId();
@@ -23,6 +24,7 @@ public class TransactionResponse {
         this.createdAt = transaction.getCreatedAt();
         this.accountId = transaction.getAccount().getId();
         this.transferReferenceId = transaction.getTransferReferenceId();
+        this.reversesTransferReferenceId = transaction.getReversesTransferReferenceId();
     }
 
     public Long getId() {
@@ -46,4 +48,6 @@ public class TransactionResponse {
     }
 
     public UUID getTransferReferenceId() { return transferReferenceId;}
+
+    public UUID getReversesTransferReferenceId() {return reversesTransferReferenceId;}
 }
