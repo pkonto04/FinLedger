@@ -5,8 +5,7 @@ import com.pkonto.finledger.entity.Account;
 import com.pkonto.finledger.enums.TransactionType;
 import com.pkonto.finledger.repository.AccountRepository;
 import com.pkonto.finledger.repository.TransactionRepository;
-import com.pkonto.finledger.service.TransferService;
-
+import com.pkonto.finledger.service.RetryingTransferService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -30,7 +29,7 @@ class TransferConcurrencyTest {
     private static final BigDecimal START_BALANCE = new BigDecimal("500.00");
     private static final BigDecimal AMOUNT = new BigDecimal("100.00");
 
-    @Autowired private TransferService transferService;
+    @Autowired private RetryingTransferService transferService;
     @Autowired private AccountRepository accountRepository;
     @Autowired private TransactionRepository transactionRepository;
 
@@ -79,8 +78,8 @@ class TransferConcurrencyTest {
         BigDecimal moved = AMOUNT.multiply(BigDecimal.valueOf(successes.get()));
 
         // Never more successful transfers than the money allows
-        assertTrue(successes.get() <= 5, "Too many transfers succeeded: " + successes.get());
-
+        // Exactly as many transfers as the money allows: 500 / 100 = 5
+        assertEquals(5, successes.get(), "Expected exactly 5 successful transfers");
         // Balances must match exactly what the successful transfers say happened
         assertEquals(0, finalFrom.getBalance().compareTo(START_BALANCE.subtract(moved)),
                 "Sender balance " + finalFrom.getBalance() + " but " + successes.get() + " transfers succeeded");

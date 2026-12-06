@@ -6,6 +6,7 @@ import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.ResponseEntity;
+import com.pkonto.finledger.service.RetryingTransferService;
 
 @Tag(
         name = "Transfers",
@@ -15,9 +16,9 @@ import org.springframework.http.ResponseEntity;
 @RequestMapping("/api/transfers")
 public class TransferController {
 
-    private final TransferService transferService;
+    private final RetryingTransferService transferService;
 
-    public TransferController(TransferService transferService) {
+    public TransferController(RetryingTransferService transferService) {
         this.transferService = transferService;
     }
 
@@ -29,4 +30,5 @@ public class TransferController {
 
         return ResponseEntity.noContent().build();
     }
+
 }
