@@ -1,23 +1,53 @@
-### Create account
-POST http://localhost:8080/api/accounts
+### 1. Register (once; a second time returns 409)
+POST http://localhost:8080/api/auth/register
 Content-Type: application/json
 
 {
-  "owner": "Demo User",
+  "username": "alice",
+  "password": "correct-horse-battery"
+}
+
+
+### 2. Log in: saves the token for every request below
+POST http://localhost:8080/api/auth/login
+Content-Type: application/json
+
+{
+  "username": "alice",
+  "password": "correct-horse-battery"
+}
+
+> {% client.global.set("token", response.body.accessToken); %}
+
+
+### No token: expect 401
+GET http://localhost:8080/api/accounts
+
+
+### Create account
+POST http://localhost:8080/api/accounts
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "owner": "Alice main",
   "currency": "EUR"
 }
 
 
-### Get all accounts
+### Get my accounts
 GET http://localhost:8080/api/accounts
+Authorization: Bearer {{token}}
 
 
 ### Get account by ID
 GET http://localhost:8080/api/accounts/1
+Authorization: Bearer {{token}}
 
 
 ### Credit account
 POST http://localhost:8080/api/accounts/1/transactions
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -28,6 +58,7 @@ Content-Type: application/json
 
 ### Debit account
 POST http://localhost:8080/api/accounts/1/transactions
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -36,11 +67,24 @@ Content-Type: application/json
 }
 
 
-### Get transaction history
+### Transaction history (newest first)
 GET http://localhost:8080/api/accounts/1/transactions
+Authorization: Bearer {{token}}
 
-### Transfer between accounts
+
+### Transaction history, page 2, 5 per page
+GET http://localhost:8080/api/accounts/1/transactions?page=1&size=5
+Authorization: Bearer {{token}}
+
+
+### Only debits
+GET http://localhost:8080/api/accounts/1/transactions?type=DEBIT
+Authorization: Bearer {{token}}
+
+
+### Transfer: from must be your account, to can be anyone's
 POST http://localhost:8080/api/transfers
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -50,53 +94,19 @@ Content-Type: application/json
 }
 
 
-
-### Missing account -> expect 404
-GET http://localhost:8080/api/accounts/999
-
-### Insufficient funds -> expect 400
-POST http://localhost:8080/api/accounts/1/transactions
-Content-Type: application/json
-
-{
-  "amount": 999999.00,
-  "type": "DEBIT"
-}
-
-### Transfer to the same account -> expect 400
+### Transfer with Idempotency-Key (send twice: money moves once)
 POST http://localhost:8080/api/transfers
+Authorization: Bearer {{token}}
 Content-Type: application/json
-
-{
-  "fromAccountId": 1,
-  "toAccountId": 1,
-  "amount": 10.00
-}
-
-### Validation error (amount below 0.01) -> expect 400
-POST http://localhost:8080/api/accounts/1/transactions
-Content-Type: application/json
-
-{
-  "amount": 0,
-  "type": "CREDIT"
-}
-
-### Transfer with Idempotency-Key (send twice: money should move only once)
-POST http://localhost:8080/api/transfers
-Content-Type: application/json
-Idempotency-Key: manual-test-002
+Idempotency-Key: manual-test-003
 
 {
   "fromAccountId": 1,
   "toAccountId": 2,
   "amount": 50.00
 }
-### Reverse a transfer
-POST http://localhost:8080/api/transfers/6dd1e7b8-a05b-486d-9a62-8cf8da75fed0/reversal
 
-### Transaction history, page 2, 5 per page
-GET http://localhost:8080/api/accounts/1/transactions?page=1&size=5
 
-### Only debits
-GET http://localhost:8080/api/accounts/1/transactions?type=DEBIT
+### Reverse a transfer (paste a transferReferenceId)
+POST http://localhost:8080/api/transfers/PASTE-REFERENCE-ID-HERE/reversal
+Authorization: Bearer {{token}}

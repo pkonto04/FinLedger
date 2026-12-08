@@ -1,5 +1,6 @@
 package com.pkonto.finledger.service;
 
+
 import com.pkonto.finledger.dto.LoginRequest;
 import com.pkonto.finledger.dto.RegisterRequest;
 import com.pkonto.finledger.dto.TokenResponse;
@@ -17,15 +18,17 @@ import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
+import com.pkonto.finledger.config.SecurityConfig;
+
 
 import java.time.Duration;
 import java.time.Instant;
 
+
 @Service
 public class AuthService {
 
-    private static final String ISSUER = "finledger";
-
+    private static final String ISSUER = SecurityConfig.ISSUER;
     private final AppUserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtEncoder jwtEncoder;
