@@ -27,6 +27,16 @@
 
 	<dependencies>
 
+		<!-- Spring Security + JWT (OAuth2 resource server includes Nimbus JWT) -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-security</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-security-oauth2-resource-server</artifactId>
+		</dependency>
+
 		<!-- Testcontainers: real PostgreSQL in Docker for tests -->
 		<dependency>
 			<groupId>org.testcontainers</groupId>
