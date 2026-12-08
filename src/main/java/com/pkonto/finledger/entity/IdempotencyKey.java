@@ -29,6 +29,10 @@ public class IdempotencyKey {
     @Column(name = "transfer_reference_id")
     private UUID transferReferenceId;
 
+    // Fencing token: only the current owner of the claim may complete or release it
+    @Column(name = "claim_token")
+    private UUID claimToken;
+
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;
 
@@ -40,11 +44,7 @@ public class IdempotencyKey {
         this.requestHash = requestHash;
         this.status = IdempotencyStatus.IN_PROGRESS;
         this.createdAt = LocalDateTime.now();
-    }
-
-    public void complete(UUID transferReferenceId) {
-        this.status = IdempotencyStatus.COMPLETED;
-        this.transferReferenceId = transferReferenceId;
+        this.claimToken = UUID.randomUUID();
     }
 
     public String getIdempotencyKey() { return idempotencyKey; }
@@ -52,4 +52,5 @@ public class IdempotencyKey {
     public IdempotencyStatus getStatus() { return status; }
     public UUID getTransferReferenceId() { return transferReferenceId; }
     public LocalDateTime getCreatedAt() { return createdAt; }
+    public UUID getClaimToken() { return claimToken; }
 }
