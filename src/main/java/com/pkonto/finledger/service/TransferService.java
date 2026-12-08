@@ -31,7 +31,16 @@ public class TransferService {
     }
 
     @Transactional
-    public UUID transfer(TransferRequest request) {
+    public UUID transfer(Long userId, TransferRequest request) {
+
+        // You can only send money FROM your own account; the destination can be anyone's
+        if (!accountRepository.existsByIdAndUserId(request.getFromAccountId(), userId)) {
+            throw new ResponseStatusException(
+                    HttpStatus.NOT_FOUND,
+                    "Source account not found"
+            );
+        }
+
         return executeTransfer(
                 request.getFromAccountId(),
                 request.getToAccountId(),
@@ -44,7 +53,7 @@ public class TransferService {
      * Undoes a transfer by recording an opposite transfer. History is never edited or deleted.
      */
     @Transactional
-    public ReversalResponse reverse(UUID originalReferenceId) {
+    public ReversalResponse reverse(Long userId, UUID originalReferenceId) {
 
         List<Transaction> legs =
                 transactionRepository.findByTransferReferenceId(originalReferenceId);
@@ -58,6 +67,14 @@ public class TransferService {
 
         Transaction debitLeg = findLeg(legs, TransactionType.DEBIT);
         Transaction creditLeg = findLeg(legs, TransactionType.CREDIT);
+
+        // Only the original sender may reverse; for anyone else the transfer "doesn't exist"
+        if (!userId.equals(debitLeg.getAccount().getUserId())) {
+            throw new ResponseStatusException(
+                    HttpStatus.NOT_FOUND,
+                    "Transfer not found"
+            );
+        }
 
         if (debitLeg.getReversesTransferReferenceId() != null) {
             throw new ResponseStatusException(

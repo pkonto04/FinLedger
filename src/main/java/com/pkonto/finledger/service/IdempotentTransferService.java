@@ -23,7 +23,7 @@ import java.util.HexFormat;
 import java.util.UUID;
 
 /**
- * Executes a transfer at most once per Idempotency-Key.
+ * Executes a transfer at most once per (user, Idempotency-Key).
  *
  * Not @Transactional: it manages its own transactions so that
  *  1. claiming a key commits on its own (other requests see it immediately), and
@@ -55,17 +55,17 @@ public class IdempotentTransferService {
         this.inProgressTimeout = inProgressTimeout;
     }
 
-    public TransferResult transfer(String key, TransferRequest request) {
+    public TransferResult transfer(Long userId, String key, TransferRequest request) {
         String requestHash = hash(request);
         UUID claimToken;
 
         try {
-            // 1. Claim the key. The unique constraint rejects a second claim.
+            // 1. Claim the key. The (user_id, key) unique constraint rejects a second claim.
             claimToken = tx.execute(status ->
-                    keyRepository.saveAndFlush(new IdempotencyKey(key, requestHash)).getClaimToken());
+                    keyRepository.saveAndFlush(new IdempotencyKey(userId, key, requestHash)).getClaimToken());
 
         } catch (DataIntegrityViolationException alreadyClaimed) {
-            IdempotencyKey existing = keyRepository.findByIdempotencyKey(key)
+            IdempotencyKey existing = keyRepository.findByUserIdAndIdempotencyKey(userId, key)
                     .orElseThrow(() -> new ResponseStatusException(
                             HttpStatus.CONFLICT,
                             "A request with this Idempotency-Key just failed. Please retry."));
@@ -82,7 +82,7 @@ public class IdempotentTransferService {
             }
 
             // IN_PROGRESS: still running, or abandoned by a request that crashed?
-            claimToken = takeOverIfStale(key);
+            claimToken = takeOverIfStale(userId, key);
             if (claimToken == null) {
                 throw new ResponseStatusException(
                         HttpStatus.CONFLICT,
@@ -90,25 +90,25 @@ public class IdempotentTransferService {
             }
         }
 
-        return executeClaimed(key, claimToken, request);
+        return executeClaimed(userId, key, claimToken, request);
     }
 
-    private UUID takeOverIfStale(String key) {
+    private UUID takeOverIfStale(Long userId, String key) {
         UUID newToken = UUID.randomUUID();
         LocalDateTime now = LocalDateTime.now();
 
         Integer updated = tx.execute(status ->
-                keyRepository.takeOverStale(key, newToken, now, now.minus(inProgressTimeout)));
+                keyRepository.takeOverStale(userId, key, newToken, now, now.minus(inProgressTimeout)));
 
         return (updated != null && updated == 1) ? newToken : null;
     }
 
-    private TransferResult executeClaimed(String key, UUID claimToken, TransferRequest request) {
+    private TransferResult executeClaimed(Long userId, String key, UUID claimToken, TransferRequest request) {
         try {
             // 2. Transfer + complete the key in ONE transaction, retried on lock conflicts.
             UUID transferReferenceId = retry.call(() -> tx.execute(status -> {
 
-                UUID ref = transferService.transfer(request);   // joins this transaction
+                UUID ref = transferService.transfer(userId, request);   // joins this transaction
 
                 // Fencing check: only the current owner of the claim may complete it.
                 // If it was taken over, throwing here rolls back the transfer above.
@@ -128,6 +128,7 @@ public class IdempotentTransferService {
             throw e;
         }
     }
+
     // 300, 300.0 and 300.00 hash the same. Public so tests can build matching keys.
     public static String hash(TransferRequest request) {
         String canonical = request.getFromAccountId() + "|"

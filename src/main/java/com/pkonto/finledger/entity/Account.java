@@ -16,6 +16,9 @@ public class Account {
     private String owner;
     private BigDecimal balance;
     private String currency;
+    // Owner of the account (users.id). Null only for accounts created before users existed.
+    @Column(name = "user_id")
+    private Long userId;
 
     // Optimistic locking: Hibernate increments this on every update and
     // rejects an update if someone else changed the row since it was read.
@@ -28,6 +31,10 @@ public class Account {
         this.owner=owner;
         this.balance=balance;
         this.currency=currency;
+    }
+    public Account(Long userId, String owner, BigDecimal balance, String currency) {
+        this(owner, balance, currency);
+        this.userId = userId;
     }
     //getters
     public Long getId(){
@@ -49,5 +56,8 @@ public class Account {
     }
     public void debit(BigDecimal amount){
         this.balance=this.balance.subtract(amount);
+    }
+    public Long getUserId() {
+        return userId;
     }
 }

@@ -2,9 +2,11 @@ package com.pkonto.finledger;
 
 import com.pkonto.finledger.dto.TransferRequest;
 import com.pkonto.finledger.entity.Account;
+import com.pkonto.finledger.entity.AppUser;
 import com.pkonto.finledger.entity.IdempotencyKey;
 import com.pkonto.finledger.enums.IdempotencyStatus;
 import com.pkonto.finledger.repository.AccountRepository;
+import com.pkonto.finledger.repository.AppUserRepository;
 import com.pkonto.finledger.repository.IdempotencyKeyRepository;
 import com.pkonto.finledger.repository.TransactionRepository;
 import com.pkonto.finledger.service.IdempotencyKeyCleanup;
@@ -42,9 +44,12 @@ class IdempotencyExpiryIntegrationTest {
     @Autowired private IdempotencyKeyRepository keyRepository;
     @Autowired private AccountRepository accountRepository;
     @Autowired private TransactionRepository transactionRepository;
+    @Autowired private AppUserRepository userRepository;
     @Autowired private JdbcTemplate jdbcTemplate;
     @Autowired private PlatformTransactionManager transactionManager;
 
+    private AppUser user;
+    private Long userId;
     private Account from;
     private Account to;
     private TransferRequest request;
@@ -54,8 +59,11 @@ class IdempotencyExpiryIntegrationTest {
         keyRepository.deleteAll();
         transactionRepository.deleteAll();
         accountRepository.deleteAll();
-        from = accountRepository.save(new Account("Sender", new BigDecimal("1000.00"), "EUR"));
-        to = accountRepository.save(new Account("Receiver", new BigDecimal("200.00"), "EUR"));
+        userRepository.deleteAll();
+        user = TestUsers.create(userRepository, "expiry-user");
+        userId = user.getId();
+        from = accountRepository.save(new Account(userId, "Sender", new BigDecimal("1000.00"), "EUR"));
+        to = accountRepository.save(new Account(userId, "Receiver", new BigDecimal("200.00"), "EUR"));
         request = transferRequest("300.00");
     }
 
@@ -77,7 +85,7 @@ class IdempotencyExpiryIntegrationTest {
     // Simulate a request that claimed a key and then crashed
     private IdempotencyKey abandonedClaim(String key, TransferRequest r, Duration age) {
         IdempotencyKey saved = keyRepository.save(
-                new IdempotencyKey(key, IdempotentTransferService.hash(r)));
+                new IdempotencyKey(userId, key, IdempotentTransferService.hash(r)));
         age(key, age);
         return saved;
     }
@@ -96,15 +104,15 @@ class IdempotencyExpiryIntegrationTest {
     void staleInProgressKeyIsTakenOverAndTransferRunsOnce() {
         abandonedClaim("crashed-1", request, Duration.ofMinutes(10));
 
-        var result = idempotentTransferService.transfer("crashed-1", request);
+        var result = idempotentTransferService.transfer(userId, "crashed-1", request);
 
         assertFalse(result.replayed());
         assertMovedOnce();
         assertEquals(IdempotencyStatus.COMPLETED,
-                keyRepository.findByIdempotencyKey("crashed-1").orElseThrow().getStatus());
+                keyRepository.findByUserIdAndIdempotencyKey(userId, "crashed-1").orElseThrow().getStatus());
 
         // A later retry now replays instead of moving money again
-        assertTrue(idempotentTransferService.transfer("crashed-1", request).replayed());
+        assertTrue(idempotentTransferService.transfer(userId, "crashed-1", request).replayed());
         assertMovedOnce();
     }
 
@@ -113,7 +121,7 @@ class IdempotencyExpiryIntegrationTest {
         abandonedClaim("busy-1", request, Duration.ofSeconds(10));
 
         ResponseStatusException e = assertThrows(ResponseStatusException.class,
-                () -> idempotentTransferService.transfer("busy-1", request));
+                () -> idempotentTransferService.transfer(userId, "busy-1", request));
 
         assertEquals(409, e.getStatusCode().value());
         assertEquals(0, transactionRepository.count());
@@ -124,7 +132,7 @@ class IdempotencyExpiryIntegrationTest {
         abandonedClaim("crashed-2", request, Duration.ofMinutes(10));
 
         ResponseStatusException e = assertThrows(ResponseStatusException.class,
-                () -> idempotentTransferService.transfer("crashed-2", transferRequest("999.00")));
+                () -> idempotentTransferService.transfer(userId, "crashed-2", transferRequest("999.00")));
 
         assertEquals(422, e.getStatusCode().value());
         assertEquals(0, transactionRepository.count());
@@ -138,7 +146,7 @@ class IdempotencyExpiryIntegrationTest {
         LocalDateTime now = LocalDateTime.now();
 
         Integer takenOver = tx.execute(s -> keyRepository.takeOverStale(
-                "fenced-1", UUID.randomUUID(), now, now.minusMinutes(5)));
+                userId, "fenced-1", UUID.randomUUID(), now, now.minusMinutes(5)));
         assertEquals(1, takenOver);
 
         // The slow original request wakes up and tries to complete with its old token
@@ -161,7 +169,7 @@ class IdempotencyExpiryIntegrationTest {
                 ready.countDown();
                 try {
                     start.await();
-                    var result = idempotentTransferService.transfer("dup-1", request);
+                    var result = idempotentTransferService.transfer(userId, "dup-1", request);
                     if (result.replayed()) {
                         replayedOrRejected.incrementAndGet();
                     } else {
@@ -187,13 +195,13 @@ class IdempotencyExpiryIntegrationTest {
 
     @Test
     void cleanupDeletesOnlyExpiredKeys() {
-        keyRepository.save(new IdempotencyKey("old-1", "hash"));
+        keyRepository.save(new IdempotencyKey(userId, "old-1", "hash"));
         age("old-1", Duration.ofHours(25));
-        keyRepository.save(new IdempotencyKey("new-1", "hash"));
+        keyRepository.save(new IdempotencyKey(userId, "new-1", "hash"));
 
         assertEquals(1, cleanup.deleteExpiredKeys());
 
-        assertTrue(keyRepository.findByIdempotencyKey("old-1").isEmpty());
-        assertTrue(keyRepository.findByIdempotencyKey("new-1").isPresent());
+        assertTrue(keyRepository.findByUserIdAndIdempotencyKey(userId, "old-1").isEmpty());
+        assertTrue(keyRepository.findByUserIdAndIdempotencyKey(userId, "new-1").isPresent());
     }
 }

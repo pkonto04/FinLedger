@@ -31,8 +31,10 @@ public class SecurityConfig {
                 .sessionManagement(session ->
                         session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 // 2a: everything still open. Locked down in 2b.
-                .authorizeHttpRequests(auth -> auth.anyRequest().permitAll())
-                // Validate "Authorization: Bearer <token>" when present
+                .authorizeHttpRequests(auth -> auth
+                        .requestMatchers("/api/auth/**").permitAll()
+                        .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
+                        .anyRequest().authenticated())                // Validate "Authorization: Bearer <token>" when present
                 .oauth2ResourceServer(oauth2 -> oauth2.jwt(Customizer.withDefaults()));
 
         return http.build();

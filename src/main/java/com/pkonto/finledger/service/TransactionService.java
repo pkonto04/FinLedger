@@ -1,38 +1,39 @@
 package com.pkonto.finledger.service;
 
 import com.pkonto.finledger.dto.CreateTransactionRequest;
-import com.pkonto.finledger.entity.Transaction;
+import com.pkonto.finledger.dto.PageResponse;
+import com.pkonto.finledger.dto.TransactionResponse;
 import com.pkonto.finledger.entity.Account;
+import com.pkonto.finledger.entity.Transaction;
 import com.pkonto.finledger.enums.TransactionType;
 import com.pkonto.finledger.repository.AccountRepository;
 import com.pkonto.finledger.repository.TransactionRepository;
-import org.springframework.http.HttpStatus;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
-import com.pkonto.finledger.dto.TransactionResponse;
-import java.util.List;
-import com.pkonto.finledger.dto.PageResponse;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class TransactionService {
 
+    private static final int MAX_PAGE_SIZE = 100;
+
     private final TransactionRepository transactionRepository;
     private final AccountRepository accountRepository;
 
-    public TransactionService(TransactionRepository transactionRepository,AccountRepository accountRepository){
-        this.transactionRepository=transactionRepository;
-        this.accountRepository=accountRepository;
+    public TransactionService(TransactionRepository transactionRepository,
+                              AccountRepository accountRepository) {
+        this.transactionRepository = transactionRepository;
+        this.accountRepository = accountRepository;
     }
-    private static final int MAX_PAGE_SIZE = 100;
 
     @Transactional(readOnly = true)
     public PageResponse<TransactionResponse> getTransactionsForAccount(
-            Long accountId, TransactionType type, int page, int size) {
+            Long userId, Long accountId, TransactionType type, int page, int size) {
 
         if (page < 0) {
             throw new ResponseStatusException(
@@ -48,7 +49,7 @@ public class TransactionService {
             );
         }
 
-        if (!accountRepository.existsById(accountId)) {
+        if (!accountRepository.existsByIdAndUserId(accountId, userId)) {
             throw new ResponseStatusException(
                     HttpStatus.NOT_FOUND,
                     "Account not found"
@@ -67,28 +68,28 @@ public class TransactionService {
     }
 
     @Transactional
-    public Transaction createTransaction(Long accountId,CreateTransactionRequest request){
-    Account account=accountRepository.findById(accountId)
-            .orElseThrow(()->
-                    new ResponseStatusException(
-                            HttpStatus.NOT_FOUND,
-                            "Account not found"
-                    )
-             );
-        if(request.getType()==TransactionType.CREDIT){
+    public Transaction createTransaction(Long userId, Long accountId, CreateTransactionRequest request) {
+
+        Account account = accountRepository.findByIdAndUserId(accountId, userId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Account not found"
+                ));
+
+        if (request.getType() == TransactionType.CREDIT) {
             account.credit(request.getAmount());
-        }else if(request.getType()==TransactionType.DEBIT){
-            if (account.getBalance()
-                    .compareTo(request.getAmount())<0){
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST,
-                    "Insufficient funds"
-            );
+        } else if (request.getType() == TransactionType.DEBIT) {
+            if (account.getBalance().compareTo(request.getAmount()) < 0) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "Insufficient funds"
+                );
             }
             account.debit(request.getAmount());
         }
+
         accountRepository.save(account);
-        Transaction transaction=new Transaction(request.getAmount(),request.getType(),account);
+        Transaction transaction = new Transaction(request.getAmount(), request.getType(), account);
         return transactionRepository.save(transaction);
     }
 }

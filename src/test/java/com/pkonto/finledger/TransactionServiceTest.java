@@ -12,20 +12,20 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-
 import org.springframework.web.server.ResponseStatusException;
-
-import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.math.BigDecimal;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class TransactionServiceTest {
+
+    private static final Long USER_ID = 7L;
 
     @Mock
     private TransactionRepository transactionRepository;
@@ -37,106 +37,72 @@ class TransactionServiceTest {
 
     @BeforeEach
     void setUp() {
-        transactionService = new TransactionService(
-                transactionRepository,
-                accountRepository
-        );
+        transactionService = new TransactionService(transactionRepository, accountRepository);
+    }
+
+    private static CreateTransactionRequest request(String amount, TransactionType type) {
+        CreateTransactionRequest request = new CreateTransactionRequest();
+        request.setAmount(new BigDecimal(amount));
+        request.setType(type);
+        return request;
     }
 
     @Test
     void creditShouldIncreaseAccountBalance() {
+        Account account = new Account(USER_ID, "Demo User", new BigDecimal("500.00"), "EUR");
 
-        Account account = new Account(
-                "Demo User",
-                new BigDecimal("500.00"),
-                "EUR"
-        );
-
-        CreateTransactionRequest request =
-                new CreateTransactionRequest();
-
-        request.setAmount(new BigDecimal("100.00"));
-        request.setType(TransactionType.CREDIT);
-
-        when(accountRepository.findById(1L))
-                .thenReturn(Optional.of(account));
-
-        when(transactionRepository.save(any(Transaction.class))).thenAnswer(invocation -> invocation.getArgument(0));
-
-        transactionService.createTransaction(1L, request);
-
-        assertEquals(0,account.getBalance().compareTo(new BigDecimal("600.00")));
-
-        verify(accountRepository).save(account);
-        verify(transactionRepository).save(any(Transaction.class));
-    }
-    @Test
-    void debitShouldDecreaseAccountBalance() {
-
-        Account account = new Account(
-                "Demo User",
-                new BigDecimal("500.00"),
-                "EUR"
-        );
-
-        CreateTransactionRequest request =
-                new CreateTransactionRequest();
-
-        request.setAmount(new BigDecimal("150.00"));
-        request.setType(TransactionType.DEBIT);
-
-        when(accountRepository.findById(1L))
-                .thenReturn(Optional.of(account));
-
+        when(accountRepository.findByIdAndUserId(1L, USER_ID)).thenReturn(Optional.of(account));
         when(transactionRepository.save(any(Transaction.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
-        transactionService.createTransaction(1L, request);
+        transactionService.createTransaction(USER_ID, 1L, request("100.00", TransactionType.CREDIT));
 
-        assertEquals(
-                0,
-                account.getBalance()
-                        .compareTo(new BigDecimal("350.00"))
-        );
-
+        assertEquals(0, account.getBalance().compareTo(new BigDecimal("600.00")));
         verify(accountRepository).save(account);
         verify(transactionRepository).save(any(Transaction.class));
     }
+
+    @Test
+    void debitShouldDecreaseAccountBalance() {
+        Account account = new Account(USER_ID, "Demo User", new BigDecimal("500.00"), "EUR");
+
+        when(accountRepository.findByIdAndUserId(1L, USER_ID)).thenReturn(Optional.of(account));
+        when(transactionRepository.save(any(Transaction.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        transactionService.createTransaction(USER_ID, 1L, request("150.00", TransactionType.DEBIT));
+
+        assertEquals(0, account.getBalance().compareTo(new BigDecimal("350.00")));
+        verify(accountRepository).save(account);
+        verify(transactionRepository).save(any(Transaction.class));
+    }
+
     @Test
     void debitShouldFailWhenFundsAreInsufficient() {
+        Account account = new Account(USER_ID, "Demo User", new BigDecimal("500.00"), "EUR");
 
-        Account account = new Account(
-                "Demo User",
-                new BigDecimal("500.00"),
-                "EUR"
-        );
+        when(accountRepository.findByIdAndUserId(1L, USER_ID)).thenReturn(Optional.of(account));
 
-        CreateTransactionRequest request =
-                new CreateTransactionRequest();
+        ResponseStatusException exception = assertThrows(ResponseStatusException.class,
+                () -> transactionService.createTransaction(
+                        USER_ID, 1L, request("800.00", TransactionType.DEBIT)));
 
-        request.setAmount(new BigDecimal("800.00"));
-        request.setType(TransactionType.DEBIT);
+        assertEquals("Insufficient funds", exception.getReason());
+        assertEquals(0, account.getBalance().compareTo(new BigDecimal("500.00")));
+        verify(accountRepository, never()).save(any(Account.class));
+        verify(transactionRepository, never()).save(any(Transaction.class));
+    }
 
-        when(accountRepository.findById(1L))
-                .thenReturn(Optional.of(account));
+    @Test
+    void someoneElsesAccountIsNotFound() {
+        // The repository finds no account with this id belonging to this user
+        when(accountRepository.findByIdAndUserId(1L, USER_ID)).thenReturn(Optional.empty());
 
-        ResponseStatusException exception =
-                assertThrows(
-                        ResponseStatusException.class,
-                        () -> transactionService.createTransaction(1L, request)
-                );
+        ResponseStatusException exception = assertThrows(ResponseStatusException.class,
+                () -> transactionService.createTransaction(
+                        USER_ID, 1L, request("100.00", TransactionType.CREDIT)));
 
-        assertEquals(
-                "Insufficient funds",
-                exception.getReason()
-        );
-
-        assertEquals(
-                0,
-                account.getBalance()
-                        .compareTo(new BigDecimal("500.00"))
-        );
-
+        assertEquals(404, exception.getStatusCode().value());
         verify(accountRepository, never()).save(any(Account.class));
         verify(transactionRepository, never()).save(any(Transaction.class));
     }

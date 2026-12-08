@@ -2,8 +2,11 @@ package com.pkonto.finledger;
 
 import com.pkonto.finledger.dto.CreateTransactionRequest;
 import com.pkonto.finledger.entity.Account;
+import com.pkonto.finledger.entity.AppUser;
 import com.pkonto.finledger.enums.TransactionType;
 import com.pkonto.finledger.repository.AccountRepository;
+import com.pkonto.finledger.repository.AppUserRepository;
+import com.pkonto.finledger.repository.IdempotencyKeyRepository;
 import com.pkonto.finledger.repository.TransactionRepository;
 import com.pkonto.finledger.service.OptimisticLockRetry;
 import com.pkonto.finledger.service.TransactionService;
@@ -35,16 +38,24 @@ class DebitConcurrencyTest {
     @Autowired private OptimisticLockRetry retry;
     @Autowired private AccountRepository accountRepository;
     @Autowired private TransactionRepository transactionRepository;
+    @Autowired private IdempotencyKeyRepository idempotencyKeyRepository;
+    @Autowired private AppUserRepository userRepository;
+
+    private AppUser spender;
 
     @BeforeEach
     void cleanDatabase() {
+        idempotencyKeyRepository.deleteAll();
         transactionRepository.deleteAll();
         accountRepository.deleteAll();
+        userRepository.deleteAll();
+        spender = TestUsers.create(userRepository, "spender");
     }
 
     @Test
     void concurrentDebitsMustNotOverdrawAccount() throws Exception {
-        Account account = accountRepository.save(new Account("Spender", START_BALANCE, "EUR"));
+        Account account = accountRepository.save(
+                new Account(spender.getId(), "Spender", START_BALANCE, "EUR"));
 
         ExecutorService pool = Executors.newFixedThreadPool(THREADS);
         CountDownLatch ready = new CountDownLatch(THREADS);
@@ -61,7 +72,8 @@ class DebitConcurrencyTest {
                 try {
                     start.await();
                     // Same path as the controller: retry wrapper around the service
-                    retry.call(() -> transactionService.createTransaction(account.getId(), request));
+                    retry.call(() -> transactionService.createTransaction(
+                            spender.getId(), account.getId(), request));
                     successes.incrementAndGet();
                 } catch (Exception e) {
                     // expected for the 5 that hit "Insufficient funds"

@@ -14,8 +14,11 @@ public class IdempotencyKey {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    // The unique constraint is what stops two requests claiming the same key
-    @Column(name = "idempotency_key", nullable = false, unique = true, length = 100)
+    // Owner of the key: uniqueness is per (user_id, idempotency_key)
+    @Column(name = "user_id", nullable = false)
+    private Long userId;
+
+    @Column(name = "idempotency_key", nullable = false, length = 100)
     private String idempotencyKey;
 
     // SHA-256 of the request, to detect the same key reused for a different transfer
@@ -39,18 +42,20 @@ public class IdempotencyKey {
     protected IdempotencyKey() {
     }
 
-    public IdempotencyKey(String idempotencyKey, String requestHash) {
+    public IdempotencyKey(Long userId, String idempotencyKey, String requestHash) {
+        this.userId = userId;
         this.idempotencyKey = idempotencyKey;
         this.requestHash = requestHash;
         this.status = IdempotencyStatus.IN_PROGRESS;
-        this.createdAt = LocalDateTime.now();
         this.claimToken = UUID.randomUUID();
+        this.createdAt = LocalDateTime.now();
     }
 
+    public Long getUserId() { return userId; }
     public String getIdempotencyKey() { return idempotencyKey; }
     public String getRequestHash() { return requestHash; }
     public IdempotencyStatus getStatus() { return status; }
     public UUID getTransferReferenceId() { return transferReferenceId; }
-    public LocalDateTime getCreatedAt() { return createdAt; }
     public UUID getClaimToken() { return claimToken; }
+    public LocalDateTime getCreatedAt() { return createdAt; }
 }

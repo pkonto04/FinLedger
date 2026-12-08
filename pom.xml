@@ -27,6 +27,13 @@
 
 	<dependencies>
 
+		<!-- Spring Security test support: mock JWTs in MockMvc -->
+		<dependency>
+			<groupId>org.springframework.security</groupId>
+			<artifactId>spring-security-test</artifactId>
+			<scope>test</scope>
+		</dependency>
+
 		<!-- Spring Security + JWT (OAuth2 resource server includes Nimbus JWT) -->
 		<dependency>
 			<groupId>org.springframework.boot</groupId>

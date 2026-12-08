@@ -2,9 +2,11 @@ package com.pkonto.finledger;
 
 import com.jayway.jsonpath.JsonPath;
 import com.pkonto.finledger.entity.Account;
+import com.pkonto.finledger.entity.AppUser;
 import com.pkonto.finledger.entity.Transaction;
 import com.pkonto.finledger.enums.TransactionType;
 import com.pkonto.finledger.repository.AccountRepository;
+import com.pkonto.finledger.repository.AppUserRepository;
 import com.pkonto.finledger.repository.IdempotencyKeyRepository;
 import com.pkonto.finledger.repository.TransactionRepository;
 
@@ -18,6 +20,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import java.math.BigDecimal;
 
+import static com.pkonto.finledger.TestUsers.as;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -31,7 +34,9 @@ class TransactionHistoryIntegrationTest {
     @Autowired private AccountRepository accountRepository;
     @Autowired private TransactionRepository transactionRepository;
     @Autowired private IdempotencyKeyRepository idempotencyKeyRepository;
+    @Autowired private AppUserRepository userRepository;
 
+    private AppUser user;
     private Account account;
     private Long newestId;
 
@@ -40,8 +45,11 @@ class TransactionHistoryIntegrationTest {
         idempotencyKeyRepository.deleteAll();
         transactionRepository.deleteAll();
         accountRepository.deleteAll();
+        userRepository.deleteAll();
 
-        account = accountRepository.save(new Account("History User", new BigDecimal("0.00"), "EUR"));
+        user = TestUsers.create(userRepository, "history-user");
+        account = accountRepository.save(
+                new Account(user.getId(), "History User", new BigDecimal("0.00"), "EUR"));
 
         // 25 credits; the last one saved is the newest
         for (int i = 0; i < 25; i++) {
@@ -53,7 +61,8 @@ class TransactionHistoryIntegrationTest {
 
     @Test
     void firstPageUsesDefaultsAndShowsNewestFirst() throws Exception {
-        String json = mockMvc.perform(get("/api/accounts/{id}/transactions", account.getId()))
+        String json = mockMvc.perform(get("/api/accounts/{id}/transactions", account.getId())
+                        .with(as(user)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.page").value(0))
                 .andExpect(jsonPath("$.size").value(20))
@@ -69,6 +78,7 @@ class TransactionHistoryIntegrationTest {
     @Test
     void secondPageHasTheRemainingRows() throws Exception {
         mockMvc.perform(get("/api/accounts/{id}/transactions", account.getId())
+                        .with(as(user))
                         .param("page", "1"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.page").value(1))
@@ -83,6 +93,7 @@ class TransactionHistoryIntegrationTest {
         }
 
         mockMvc.perform(get("/api/accounts/{id}/transactions", account.getId())
+                        .with(as(user))
                         .param("type", "DEBIT"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalElements").value(3))
@@ -92,14 +103,17 @@ class TransactionHistoryIntegrationTest {
     @Test
     void invalidPagingParametersAreRejected() throws Exception {
         mockMvc.perform(get("/api/accounts/{id}/transactions", account.getId())
+                        .with(as(user))
                         .param("size", "500"))
                 .andExpect(status().isBadRequest());
 
         mockMvc.perform(get("/api/accounts/{id}/transactions", account.getId())
+                        .with(as(user))
                         .param("page", "-1"))
                 .andExpect(status().isBadRequest());
 
         mockMvc.perform(get("/api/accounts/{id}/transactions", account.getId())
+                        .with(as(user))
                         .param("type", "REFUND"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("Invalid value for parameter 'type'"));
@@ -107,7 +121,8 @@ class TransactionHistoryIntegrationTest {
 
     @Test
     void unknownAccountIsNotFound() throws Exception {
-        mockMvc.perform(get("/api/accounts/{id}/transactions", 999_999L))
+        mockMvc.perform(get("/api/accounts/{id}/transactions", 999_999L)
+                        .with(as(user)))
                 .andExpect(status().isNotFound());
     }
 }

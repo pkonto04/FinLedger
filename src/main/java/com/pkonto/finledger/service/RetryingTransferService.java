@@ -1,11 +1,12 @@
 package com.pkonto.finledger.service;
 
+import com.pkonto.finledger.dto.ReversalResponse;
 import com.pkonto.finledger.dto.TransferRequest;
 import org.springframework.stereotype.Service;
-import java.util.UUID;
-import com.pkonto.finledger.dto.ReversalResponse;
 
-/** Transfers with automatic retry on optimistic-lock conflicts. Not @Transactional on purpose. */
+import java.util.UUID;
+
+/** Transfers and reversals with automatic retry on optimistic-lock conflicts. Not @Transactional on purpose. */
 @Service
 public class RetryingTransferService {
 
@@ -17,10 +18,11 @@ public class RetryingTransferService {
         this.retry = retry;
     }
 
-    public UUID transfer(TransferRequest request) {
-        return retry.call(() -> transferService.transfer(request));
+    public UUID transfer(Long userId, TransferRequest request) {
+        return retry.call(() -> transferService.transfer(userId, request));
     }
-    public ReversalResponse reverse(UUID transferReferenceId) {
-        return retry.call(() -> transferService.reverse(transferReferenceId));
+
+    public ReversalResponse reverse(Long userId, UUID transferReferenceId) {
+        return retry.call(() -> transferService.reverse(userId, transferReferenceId));
     }
 }
