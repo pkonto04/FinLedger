@@ -3,6 +3,11 @@ package com.pkonto.finledger;
 import com.jayway.jsonpath.JsonPath;
 import com.pkonto.finledger.entity.AppUser;
 import com.pkonto.finledger.repository.AppUserRepository;
+import com.pkonto.finledger.repository.AccountRepository;
+import com.pkonto.finledger.repository.TransactionRepository;
+import com.pkonto.finledger.repository.IdempotencyKeyRepository;
+
+
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -28,9 +33,16 @@ class AuthIntegrationTest {
     @Autowired private MockMvc mockMvc;
     @Autowired private AppUserRepository userRepository;
     @Autowired private JwtDecoder jwtDecoder;
+    @Autowired private AccountRepository accountRepository;
+    @Autowired private TransactionRepository transactionRepository;
+    @Autowired private IdempotencyKeyRepository idempotencyKeyRepository;
 
     @BeforeEach
     void cleanUsers() {
+        // Children first: keys, transactions and accounts reference users
+        idempotencyKeyRepository.deleteAll();
+        transactionRepository.deleteAll();
+        accountRepository.deleteAll();
         userRepository.deleteAll();
     }
 
