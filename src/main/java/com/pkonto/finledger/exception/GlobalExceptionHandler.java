@@ -10,11 +10,42 @@ import org.springframework.web.server.ResponseStatusException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import java.util.stream.Collectors;
+import com.pkonto.finledger.reconciliation.StatementParseException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
 
+    // Invalid uploaded statement: every problem, each with its line number
+    @ExceptionHandler(StatementParseException.class)
+    public ResponseEntity<ApiError> handleStatementParse(StatementParseException exception) {
+        return ResponseEntity
+                .status(HttpStatus.BAD_REQUEST)
+                .body(new ApiError(HttpStatus.BAD_REQUEST.value(),
+                        "Statement file is invalid", exception.errors()));
+    }
+
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<ApiError> handleUploadTooLarge(MaxUploadSizeExceededException exception) {
+        return ResponseEntity
+                .status(HttpStatus.CONTENT_TOO_LARGE)
+                .body(new ApiError(HttpStatus.CONTENT_TOO_LARGE.value(), "Statement file is too large"));
+    }
+
+    // e.g. POST without ?from=...
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    public ResponseEntity<ApiError> handleMissingParameter(MissingServletRequestParameterException exception) {
+        return badRequest("Missing required parameter '" + exception.getParameterName() + "'");
+    }
+
+    // e.g. multipart upload without the "file" part
+    @ExceptionHandler(MissingServletRequestPartException.class)
+    public ResponseEntity<ApiError> handleMissingPart(MissingServletRequestPartException exception) {
+        return badRequest("Missing required file '" + exception.getRequestPartName() + "'");
+    }
     // Wrong type in a URL or query parameter, e.g. ?type=REFUND, ?page=abc, a malformed UUID
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     public ResponseEntity<ApiError> handleTypeMismatch(
