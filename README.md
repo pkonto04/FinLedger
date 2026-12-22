@@ -1,8 +1,8 @@
 # FinLedger
 
-**A ledger built around what fund operations care about: accurate balances, a complete audit trail, and reconciliation against external statements.**
+**A ledger built around what fund operations care about: accurate balances, a complete audit trail, reconciliation against external statements, and investment performance from cash flows.**
 
-FinLedger is a REST backend in **Java 21**, **Spring Boot** and **PostgreSQL**. It manages accounts, transactions, transfers and reversals, and reconciles a custodian's statement against its own books, flagging every break. It is built to stay correct under the conditions that cause real money errors: concurrent updates, client retries, server crashes mid-request and messy input files.
+FinLedger is a REST backend in **Java 21**, **Spring Boot** and **PostgreSQL**. It manages accounts, transactions, transfers and reversals, reconciles a custodian's statement against its own books (flagging every break), and calculates private-markets performance (IRR, TVPI, DPI, RVPI and time-weighted return) from contributions, distributions and valuations. It is built to stay correct under the conditions that cause real money errors: concurrent updates, client retries, server crashes mid-request and messy input files.
 
 ![CI](https://github.com/pkonto04/FinLedger/actions/workflows/ci.yml/badge.svg)
 ![Java](https://img.shields.io/badge/Java-21-orange)
@@ -10,8 +10,8 @@ FinLedger is a REST backend in **Java 21**, **Spring Boot** and **PostgreSQL**. 
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-19-blue)
 ![Flyway](https://img.shields.io/badge/migrations-Flyway-red)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED)
-![Tests](https://img.shields.io/badge/tests-83%20passing-success)
- 
+![Tests](https://img.shields.io/badge/tests-103%20passing-success)
+
 ---
 
 ## Table of Contents
@@ -22,6 +22,7 @@ FinLedger is a REST backend in **Java 21**, **Spring Boot** and **PostgreSQL**. 
 - [Quick Start (Docker)](#quick-start-docker)
 - [Authentication](#authentication)
 - [Reconciliation](#reconciliation)
+- [Investment Performance](#investment-performance)
 - [Architecture](#architecture)
 - [Database Design](#database-design)
 - [API Endpoints](#api-endpoints)
@@ -38,11 +39,12 @@ FinLedger is a REST backend in **Java 21**, **Spring Boot** and **PostgreSQL**. 
 ## Highlights
 
 - **Reconciliation engine.** Upload a custodian statement (CSV) and FinLedger matches it line by line against the ledger, reporting matched items, amount mismatches, items missing from the ledger and items missing from the statement. Every run is saved with its items as an audit trail.
+- **Investment performance.** Record a fund commitment's capital calls, distributions and NAVs, and get DPI, RVPI, TVPI, IRR (matching Excel's XIRR) and time-weighted return as of any date, with NAV rolled forward between valuations.
 - **Concurrency-safe balances.** A test fires 10 simultaneous transfers at an account that can only afford 5. Before the fix, all 10 succeeded and €1,000 left an account holding €500. With optimistic locking and automatic retry, exactly 5 succeed and the books always balance.
 - **Safe retries.** `POST /api/transfers` accepts an `Idempotency-Key`: money moves at most once per key, even across server crashes, thanks to a fencing token on each claim.
 - **Immutable history.** Transfers are undone with compensating reversal entries, never by editing or deleting records.
 - **Secure by default.** JWT authentication on every endpoint; users only ever see their own accounts, transfers and reconciliations.
-- **Production-like testing.** All 83 tests run against a real PostgreSQL 19 container (Testcontainers), and the Flyway migrations are validated against the JPA entities on every run. GitHub Actions runs the suite on every push.
+- **Production-like testing.** All 103 tests run against a real PostgreSQL 19 container (Testcontainers), and the Flyway migrations are validated against the JPA entities on every run. GitHub Actions runs the suite on every push.
 
 ---
 
@@ -55,6 +57,13 @@ FinLedger is a REST backend in **Java 21**, **Spring Boot** and **PostgreSQL**. 
 - Net totals for both sides and the difference between them
 - Strict CSV validation: every problem reported at once, each with its line number
 - Saved runs that can be listed and re-opened later, exactly as they were
+
+### Investment performance
+- Fund investments with a commitment, capital calls (contributions), distributions and valuations
+- Performance as of any date: paid-in, unfunded commitment, distributed, NAV, DPI, RVPI, TVPI, IRR, TWR
+- IRR solved like Excel's XIRR (Newton's method with a bisection fallback), verified against Excel's documented example
+- NAV rolled forward for cash flows since the last valuation; cost basis before the first valuation
+- Time-weighted return by linked Modified Dietz between valuations
 
 ### Accounts and transactions
 - Create and view your own accounts
@@ -95,7 +104,7 @@ FinLedger is a REST backend in **Java 21**, **Spring Boot** and **PostgreSQL**. 
 | Containers | Docker, Docker Compose |
 | CI | GitHub Actions |
 | Build | Maven (Maven Wrapper included) |
- 
+
 ---
 
 ## Quick Start (Docker)
@@ -121,7 +130,7 @@ docker compose up -d       # run in the background
 docker compose down        # stop (data is kept)
 docker compose down -v     # stop and wipe the database
 ```
- 
+
 ---
 
 ## Authentication
@@ -133,7 +142,7 @@ docker compose down -v     # stop and wipe the database
 In **Swagger UI**, log in via `/api/auth/login`, click **Authorize**, and paste the token.
 
 The [`http/finledger.http`](http/finledger.http) request collection logs in once and reuses the token for every request (IntelliJ IDEA HTTP client).
- 
+
 ---
 
 ## Reconciliation
@@ -209,7 +218,51 @@ Breaks are listed first. An invalid file returns `400` with every problem:
   "timestamp": "2026-12-21T15:00:00"
 }
 ```
- 
+
+---
+
+## Investment Performance
+
+An investor in a private markets fund sees three kinds of events: **contributions** (capital calls), **distributions**, and periodic **valuations** (NAV). FinLedger stores them per investment and calculates performance on request, as of any date.
+
+| Measure | Formula | Meaning |
+|---|---|---|
+| Paid-in | sum of contributions | Capital invested so far |
+| Unfunded | commitment − paid-in | Capital still to be called |
+| DPI | distributed ÷ paid-in | Cash returned ("realised") |
+| RVPI | NAV ÷ paid-in | Value still in the fund ("unrealised") |
+| TVPI | (distributed + NAV) ÷ paid-in | Total value per unit invested |
+| IRR | rate where the present value of all flows plus NAV is zero (XIRR) | Money-weighted return |
+| TWR | chained Modified Dietz returns between valuations | Time-weighted return |
+
+**IRR or TWR?** In private equity the manager controls when capital is called and returned, so timing is part of their performance and IRR is the standard. In hedge funds investors control the timing, so TWR removes its effect.
+
+**NAV roll-forward.** Valuations are usually quarterly. As of a date between valuations, NAV = last valuation + contributions since − distributions since, so a distribution is never counted both as cash and as remaining value. Before the first valuation, NAV is estimated at cost.
+
+### Example
+
+`GET /api/investments/1/performance?asOf=2022-06-30` for a €2m commitment with two capital calls (€1.5m), two distributions (€0.5m) and a €1.55m NAV:
+
+```json
+{
+  "fundName": "Example Buyout Fund IV",
+  "asOf": "2022-06-30",
+  "commitment": 2000000.00,
+  "paidIn": 1500000.00,
+  "unfunded": 500000.00,
+  "distributed": 500000.00,
+  "nav": 1550000.00,
+  "navBasis": "VALUATION",
+  "dpi": 0.3333,
+  "rvpi": 1.0333,
+  "tvpi": 1.3667,
+  "irr": 0.158151,
+  "twr": 0.437061
+}
+```
+
+The IRR equals Excel's `=XIRR()` on the same flows (15.82%). The calculator is plain Java, unit-tested against independently computed values and Excel's documented XIRR example.
+
 ---
 
 ## Architecture
@@ -220,36 +273,39 @@ Layered: **Controller → Service → Repository**, with a non-transactional ret
 flowchart TD
     Client["Client<br/>Swagger UI / .http file / curl"]
     SEC["Spring Security<br/>JWT validation"]
- 
+
     subgraph API["Controllers"]
         AUC[AuthController]
         AC[AccountController]
         TC[TransactionController]
         TRC[TransferController]
         RC[ReconciliationController]
+        IC[InvestmentController]
     end
- 
+
     subgraph RELIABILITY["Retry & Idempotency (not transactional)"]
         OLR[OptimisticLockRetry]
         RTS[RetryingTransferService]
         ITS[IdempotentTransferService]
     end
- 
+
     subgraph SERVICE["Services (@Transactional)"]
         AUS[AuthService]
         AS[AccountService]
         TS[TransactionService]
         TRS[TransferService]
         RS[ReconciliationService]
+        IS[InvestmentService]
     end
- 
-    subgraph RECON["Reconciliation (plain Java)"]
+
+    subgraph PURE["Domain logic (plain Java)"]
         P[StatementCsvParser]
         E[ReconciliationEngine]
+        PC[PerformanceCalculator + Xirr]
     end
- 
+
     DB[("PostgreSQL<br/>schema managed by Flyway")]
- 
+
     Client --> SEC --> API
     AUC --> AUS
     AC --> AS
@@ -259,14 +315,15 @@ flowchart TD
     RC --> RS
     RS --> P
     RS --> E
+    IC --> IS --> PC
     SERVICE --> DB
     ITS --> DB
 ```
 
 The retry layer is deliberately **not** `@Transactional`: after an optimistic-lock conflict the transaction is rolled back, so a retry must start a new one that re-reads fresh balances.
 
-The reconciliation engine and parser have no Spring or database dependencies, so the matching rules are unit-tested in milliseconds.
- 
+The reconciliation engine, the CSV parser and the performance calculator have no Spring or database dependencies, so their rules are unit-tested in milliseconds.
+
 ---
 
 ## Database Design
@@ -278,7 +335,10 @@ erDiagram
     USERS ||--o{ IDEMPOTENCY_KEYS : sends
     ACCOUNTS ||--o{ RECONCILIATION_RUNS : reconciled_in
     RECONCILIATION_RUNS ||--o{ RECONCILIATION_ITEMS : contains
- 
+    USERS ||--o{ FUND_INVESTMENTS : owns
+    FUND_INVESTMENTS ||--o{ INVESTMENT_CASH_FLOWS : has
+    FUND_INVESTMENTS ||--o{ INVESTMENT_VALUATIONS : has
+
     USERS {
         bigint id PK
         varchar username UK
@@ -325,6 +385,26 @@ erDiagram
         numeric ledger_amount
         numeric difference
     }
+    FUND_INVESTMENTS {
+        bigint id PK
+        bigint user_id FK
+        varchar fund_name
+        varchar currency
+        numeric commitment
+    }
+    INVESTMENT_CASH_FLOWS {
+        bigint id PK
+        bigint investment_id FK
+        date flow_date
+        varchar type "CONTRIBUTION or DISTRIBUTION"
+        numeric amount
+    }
+    INVESTMENT_VALUATIONS {
+        bigint id PK
+        bigint investment_id FK
+        date valuation_date "unique per investment"
+        numeric nav
+    }
 ```
 
 ### Migrations
@@ -338,7 +418,8 @@ erDiagram
 | `V5__users.sql` | Users; account ownership |
 | `V6__ownership.sql` | Idempotency keys unique per user |
 | `V7__reconciliation.sql` | Saved reconciliation runs and items |
- 
+| `V8__fund_investments.sql` | Fund investments, cash flows and valuations |
+
 ---
 
 ## API Endpoints
@@ -359,6 +440,14 @@ Base URL: `http://localhost:8080`. All endpoints except `/api/auth/**` and the A
 | `POST` | `/api/accounts/{id}/reconciliations?from=&to=` | Upload a statement (multipart `file`) | `201` |
 | `GET` | `/api/accounts/{id}/reconciliations` | Past runs (summaries) | `200` |
 | `GET` | `/api/accounts/{id}/reconciliations/{runId}` | One saved run with all items | `200` |
+| `POST` | `/api/investments` | Create a fund investment (commitment) | `201` |
+| `GET` | `/api/investments` | Your investments | `200` |
+| `GET` | `/api/investments/{id}` | One investment | `200` |
+| `POST` | `/api/investments/{id}/cash-flows` | Record a contribution or distribution | `201` |
+| `GET` | `/api/investments/{id}/cash-flows` | Cash flows, oldest first | `200` |
+| `POST` | `/api/investments/{id}/valuations` | Record a NAV (one per date) | `201` |
+| `GET` | `/api/investments/{id}/valuations` | Valuations, oldest first | `200` |
+| `GET` | `/api/investments/{id}/performance?asOf=` | DPI, RVPI, TVPI, IRR, TWR (default: today) | `200` |
 
 ### Errors
 
@@ -367,14 +456,14 @@ Base URL: `http://localhost:8080`. All endpoints except `/api/auth/**` and the A
 | `400` | Insufficient funds, currency mismatch, invalid data or parameters, invalid statement file (with `details`), reversing a reversal |
 | `401` | Missing, malformed, expired or forged token; wrong login |
 | `404` | Not found, **or belongs to another user** |
-| `409` | Repeated concurrent conflict, already reversed, username taken, idempotency key still in progress |
+| `409` | Repeated concurrent conflict, already reversed, username taken, idempotency key in progress, duplicate valuation date |
 | `413` | Statement file larger than 2 MB |
 | `422` | `Idempotency-Key` reused with a different request |
 
 ```json
 { "status": 400, "message": "Insufficient funds", "timestamp": "2026-12-21T15:00:00" }
 ```
- 
+
 ---
 
 ## API Examples
@@ -386,7 +475,7 @@ POST /api/transfers
 Authorization: Bearer <token>
 Idempotency-Key: 6b1f0c2e-4d7a-4a51-9a51-0c7e2b9d1f11
 Content-Type: application/json
- 
+
 { "fromAccountId": 1, "toAccountId": 2, "amount": 200.00 }
 ```
 
@@ -406,7 +495,7 @@ curl -X POST "http://localhost:8080/api/accounts/1/reconciliations?from=2026-12-
   -H "Authorization: Bearer $TOKEN" \
   -F "file=@http/sample-statement.csv"
 ```
- 
+
 ---
 
 ## Running Without Docker
@@ -430,7 +519,7 @@ CREATE DATABASE finledger;
 ```
 
 Flyway creates and upgrades the schema on startup; Hibernate only validates it.
- 
+
 ---
 
 ## Testing
@@ -446,6 +535,9 @@ Flyway creates and upgrades the schema on startup; Hibernate only validates it.
 | `ReconciliationEngineTest` | Unit | Reference and amount/date matching, tolerance, tie-breaking, totals |
 | `StatementCsvParserTest` | Unit | Header handling, BOM, quoting, line-numbered errors, limits |
 | `ReconciliationIntegrationTest` | Integration | Upload, all four statuses, saved runs, invalid files, ownership |
+| `XirrTest` | Unit | Excel's documented XIRR example, 365-day convention, losses, extreme returns |
+| `PerformanceCalculatorTest` | Unit | Multiples, NAV roll-forward, cost basis, IRR and TWR against reference values |
+| `InvestmentIntegrationTest` | Integration | Same fund through the API, past as-of dates, ordering, validation, ownership |
 | `SecurityIntegrationTest` | Integration | No/malformed/expired/forged/foreign-issuer tokens; cross-user access |
 | `AuthIntegrationTest` | Integration | Registration, hashing, login, token contents |
 | `TransferConcurrencyTest` | Concurrency | 10 parallel transfers: exactly 5 succeed, money conserved |
@@ -459,17 +551,23 @@ Flyway creates and upgrades the schema on startup; Hibernate only validates it.
 | `FinLedgerApplicationTests` | Smoke | Application context loads |
 
 ```text
-83 tests passing
+103 tests passing
 ```
 
 A shared `DatabaseCleaner` empties every table before each test, so no test depends on which ones ran before it. (This was added after CI caught a test that only passed in Windows' alphabetical test order.)
- 
+
 ---
 
 ## Key Design Decisions
 
 ### Conservative reconciliation
 Matching by reference first, then by exact amount within a settlement window, and never pairing different amounts without a reference. False matches hide problems; flagged breaks are cheap to check. The engine is pure and deterministic: the same inputs always produce the same report.
+
+### Performance calculated on request
+Metrics are derived from stored events every time, never saved, so any as-of date (including past ones) gives a consistent answer, and correcting an event corrects every report.
+
+### IRR like Excel, TWR like the industry
+XIRR uses Excel's convention (365-day years from the first flow) so results can be checked in a spreadsheet. Newton's method converges fast; bisection guarantees an answer when Newton doesn't. TWR uses linked Modified Dietz, the standard approximation when valuations are periodic rather than daily.
 
 ### Saved runs as an audit trail
 Each run stores the values it compared, not just IDs, so a past report still shows exactly what was compared even if the ledger changes later.
@@ -514,7 +612,6 @@ Schema changes are reviewed SQL files applied exactly once, in order; Hibernate 
 
 ## Roadmap
 
-- Investment performance from cash flows: IRR (XIRR), TVPI, DPI, time-weighted return
 - Management fee and simple carried interest calculations
 - Break workflow: mark breaks as investigated/resolved with comments
 - Observability: Actuator, Prometheus, Grafana
@@ -526,4 +623,3 @@ Schema changes are reviewed SQL files applied exactly once, in order; Hibernate 
 ## Author
 
 **pkonto04** · https://github.com/pkonto04
- 

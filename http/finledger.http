@@ -132,3 +132,81 @@ Authorization: Bearer {{token}}
 ### Fetch one saved run (use an id from the list)
 GET http://localhost:8080/api/accounts/12/reconciliations/1
 Authorization: Bearer {{token}}
+
+### ---------- Investments & performance ----------
+
+### Create an investment (saves investmentId)
+POST http://localhost:8080/api/investments
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "fundName": "Example Buyout Fund IV",
+  "currency": "EUR",
+  "commitment": 2000000
+}
+
+> {% client.global.set("investmentId", response.body.id); %}
+
+
+### Capital call 1
+POST http://localhost:8080/api/investments/{{investmentId}}/cash-flows
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "date": "2020-01-15", "type": "CONTRIBUTION", "amount": 1000000, "reference": "CALL-001" }
+
+
+### Capital call 2
+POST http://localhost:8080/api/investments/{{investmentId}}/cash-flows
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "date": "2020-07-01", "type": "CONTRIBUTION", "amount": 500000, "reference": "CALL-002" }
+
+
+### Distribution 1
+POST http://localhost:8080/api/investments/{{investmentId}}/cash-flows
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "date": "2021-06-30", "type": "DISTRIBUTION", "amount": 300000, "reference": "DIST-001" }
+
+
+### Year-end valuation
+POST http://localhost:8080/api/investments/{{investmentId}}/valuations
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "date": "2021-12-31", "nav": 1600000 }
+
+
+### Distribution 2
+POST http://localhost:8080/api/investments/{{investmentId}}/cash-flows
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "date": "2022-03-31", "type": "DISTRIBUTION", "amount": 200000, "reference": "DIST-002" }
+
+
+### Half-year valuation
+POST http://localhost:8080/api/investments/{{investmentId}}/valuations
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "date": "2022-06-30", "nav": 1550000 }
+
+
+### Performance on the half-year valuation date (expect TVPI 1.3667, IRR ~0.158151)
+GET http://localhost:8080/api/investments/{{investmentId}}/performance?asOf=2022-06-30
+Authorization: Bearer {{token}}
+
+
+### Performance between valuations (NAV rolled forward to 1,400,000)
+GET http://localhost:8080/api/investments/{{investmentId}}/performance?asOf=2022-04-30
+Authorization: Bearer {{token}}
+
+
+### Cash flows and valuations
+GET http://localhost:8080/api/investments/{{investmentId}}/cash-flows
+Authorization: Bearer {{token}}
