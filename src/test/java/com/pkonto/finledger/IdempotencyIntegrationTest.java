@@ -28,6 +28,7 @@ import static com.pkonto.finledger.TestUsers.as;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -39,6 +40,7 @@ class IdempotencyIntegrationTest {
     @Autowired private TransactionRepository transactionRepository;
     @Autowired private IdempotencyKeyRepository idempotencyKeyRepository;
     @Autowired private AppUserRepository userRepository;
+    @Autowired private JdbcTemplate jdbcTemplate;
 
     private AppUser alice;
     private Account from;
@@ -46,10 +48,7 @@ class IdempotencyIntegrationTest {
 
     @BeforeEach
     void setUp() {
-        idempotencyKeyRepository.deleteAll();
-        transactionRepository.deleteAll();
-        accountRepository.deleteAll();
-        userRepository.deleteAll();
+        DatabaseCleaner.clean(jdbcTemplate);
         alice = TestUsers.create(userRepository, "alice");
         from = accountRepository.save(new Account(alice.getId(), "Sender", new BigDecimal("1000.00"), "EUR"));
         to = accountRepository.save(new Account(alice.getId(), "Receiver", new BigDecimal("200.00"), "EUR"));

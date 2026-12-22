@@ -26,6 +26,7 @@ import static com.pkonto.finledger.TestUsers.as;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -37,6 +38,7 @@ class ReversalIntegrationTest {
     @Autowired private TransactionRepository transactionRepository;
     @Autowired private IdempotencyKeyRepository idempotencyKeyRepository;
     @Autowired private AppUserRepository userRepository;
+    @Autowired private JdbcTemplate jdbcTemplate;
 
     private AppUser alice;
     private Account from;
@@ -44,10 +46,7 @@ class ReversalIntegrationTest {
 
     @BeforeEach
     void setUp() {
-        idempotencyKeyRepository.deleteAll();
-        transactionRepository.deleteAll();
-        accountRepository.deleteAll();
-        userRepository.deleteAll();
+        DatabaseCleaner.clean(jdbcTemplate);
         alice = TestUsers.create(userRepository, "alice");
         // Both accounts belong to Alice, so she can also spend from the receiving one
         from = accountRepository.save(new Account(alice.getId(), "Sender", new BigDecimal("1000.00"), "EUR"));

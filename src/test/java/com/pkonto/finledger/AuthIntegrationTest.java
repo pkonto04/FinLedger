@@ -24,6 +24,7 @@ import org.springframework.test.web.servlet.ResultActions;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -36,14 +37,12 @@ class AuthIntegrationTest {
     @Autowired private AccountRepository accountRepository;
     @Autowired private TransactionRepository transactionRepository;
     @Autowired private IdempotencyKeyRepository idempotencyKeyRepository;
+    @Autowired private JdbcTemplate jdbcTemplate;
 
     @BeforeEach
     void cleanUsers() {
         // Children first: keys, transactions and accounts reference users
-        idempotencyKeyRepository.deleteAll();
-        transactionRepository.deleteAll();
-        accountRepository.deleteAll();
-        userRepository.deleteAll();
+        DatabaseCleaner.clean(jdbcTemplate);
     }
 
     private ResultActions register(String username, String password) throws Exception {

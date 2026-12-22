@@ -1,0 +1,4 @@
+external_id,value_date,type,amount,reference
+12,2026-12-22,CREDIT,1000.00,
+13,2026-12-22,DEBIT,250.00,
+14,2026-12-22,DEBIT,15.00,

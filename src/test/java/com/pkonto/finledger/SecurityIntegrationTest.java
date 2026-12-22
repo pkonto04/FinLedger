@@ -34,6 +34,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -46,6 +48,7 @@ class SecurityIntegrationTest {
     @Autowired private TransactionRepository transactionRepository;
     @Autowired private IdempotencyKeyRepository idempotencyKeyRepository;
     @Autowired private AppUserRepository userRepository;
+    @Autowired private JdbcTemplate jdbcTemplate;
 
     private AppUser alice;
     private AppUser bob;
@@ -54,10 +57,7 @@ class SecurityIntegrationTest {
 
     @BeforeEach
     void setUp() {
-        idempotencyKeyRepository.deleteAll();
-        transactionRepository.deleteAll();
-        accountRepository.deleteAll();
-        userRepository.deleteAll();
+        DatabaseCleaner.clean(jdbcTemplate);
         alice = TestUsers.create(userRepository, "alice");
         bob = TestUsers.create(userRepository, "bob");
         alicesAccount = accountRepository.save(

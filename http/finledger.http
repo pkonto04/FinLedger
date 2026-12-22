@@ -46,7 +46,7 @@ Authorization: Bearer {{token}}
 
 
 ### Credit account
-POST http://localhost:8080/api/accounts/1/transactions
+POST http://localhost:8080/api/accounts/12/transactions
 Authorization: Bearer {{token}}
 Content-Type: application/json
 
@@ -57,7 +57,7 @@ Content-Type: application/json
 
 
 ### Debit account
-POST http://localhost:8080/api/accounts/1/transactions
+POST http://localhost:8080/api/accounts/12/transactions
 Authorization: Bearer {{token}}
 Content-Type: application/json
 
@@ -109,4 +109,26 @@ Idempotency-Key: manual-test-003
 
 ### Reverse a transfer (paste a transferReferenceId)
 POST http://localhost:8080/api/transfers/PASTE-REFERENCE-ID-HERE/reversal
+Authorization: Bearer {{token}}
+
+### Reconcile a custodian statement (multipart upload)
+POST http://localhost:8080/api/accounts/12/reconciliations?from=2026-12-01&to=2026-12-31
+Authorization: Bearer {{token}}
+Content-Type: multipart/form-data; boundary=FinLedgerBoundary
+
+--FinLedgerBoundary
+Content-Disposition: form-data; name="file"; filename="sample-statement.csv"
+Content-Type: text/csv
+
+< ./sample-statement.csv
+--FinLedgerBoundary--
+
+
+### List past reconciliation runs
+GET http://localhost:8080/api/accounts/12/reconciliations
+Authorization: Bearer {{token}}
+
+
+### Fetch one saved run (use an id from the list)
+GET http://localhost:8080/api/accounts/12/reconciliations/1
 Authorization: Bearer {{token}}

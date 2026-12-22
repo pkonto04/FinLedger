@@ -24,6 +24,7 @@ import static com.pkonto.finledger.TestUsers.as;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -35,6 +36,7 @@ class TransactionHistoryIntegrationTest {
     @Autowired private TransactionRepository transactionRepository;
     @Autowired private IdempotencyKeyRepository idempotencyKeyRepository;
     @Autowired private AppUserRepository userRepository;
+    @Autowired private JdbcTemplate jdbcTemplate;
 
     private AppUser user;
     private Account account;
@@ -42,11 +44,7 @@ class TransactionHistoryIntegrationTest {
 
     @BeforeEach
     void setUp() {
-        idempotencyKeyRepository.deleteAll();
-        transactionRepository.deleteAll();
-        accountRepository.deleteAll();
-        userRepository.deleteAll();
-
+        DatabaseCleaner.clean(jdbcTemplate);
         user = TestUsers.create(userRepository, "history-user");
         account = accountRepository.save(
                 new Account(user.getId(), "History User", new BigDecimal("0.00"), "EUR"));

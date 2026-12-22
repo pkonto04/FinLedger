@@ -24,6 +24,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 @SpringBootTest
 @ActiveProfiles("test")
@@ -38,16 +39,14 @@ class TransferConcurrencyTest {
     @Autowired private TransactionRepository transactionRepository;
     @Autowired private IdempotencyKeyRepository idempotencyKeyRepository;
     @Autowired private AppUserRepository userRepository;
+    @Autowired private JdbcTemplate jdbcTemplate;
 
     private AppUser sender;
     private AppUser receiver;
 
     @BeforeEach
     void cleanDatabase() {
-        idempotencyKeyRepository.deleteAll();
-        transactionRepository.deleteAll();
-        accountRepository.deleteAll();
-        userRepository.deleteAll();
+        DatabaseCleaner.clean(jdbcTemplate);
         sender = TestUsers.create(userRepository, "sender");
         receiver = TestUsers.create(userRepository, "receiver");
     }
