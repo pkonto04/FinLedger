@@ -1,8 +1,8 @@
 # FinLedger
 
-A RESTful financial ledger backend built with **Java 21**, **Spring Boot** and **PostgreSQL**.
+**A ledger built around what fund operations care about: accurate balances, a complete audit trail, and reconciliation against external statements.**
 
-FinLedger manages financial accounts, credit and debit transactions, account-to-account transfers and transfer reversals. It is built around the problems a real ledger has to get right: **concurrent balance updates, safe client retries, an immutable audit trail and reproducible database schemas**.
+FinLedger is a REST backend in **Java 21**, **Spring Boot** and **PostgreSQL**. It manages accounts, transactions, transfers and reversals, and reconciles a custodian's statement against its own books, flagging every break. It is built to stay correct under the conditions that cause real money errors: concurrent updates, client retries, server crashes mid-request and messy input files.
 
 ![CI](https://github.com/pkonto04/FinLedger/actions/workflows/ci.yml/badge.svg)
 ![Java](https://img.shields.io/badge/Java-21-orange)
@@ -10,8 +10,8 @@ FinLedger manages financial accounts, credit and debit transactions, account-to-
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-19-blue)
 ![Flyway](https://img.shields.io/badge/migrations-Flyway-red)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED)
-![Tests](https://img.shields.io/badge/tests-23%20passing-success)
-
+![Tests](https://img.shields.io/badge/tests-83%20passing-success)
+ 
 ---
 
 ## Table of Contents
@@ -20,58 +20,64 @@ FinLedger manages financial accounts, credit and debit transactions, account-to-
 - [Features](#features)
 - [Tech Stack](#tech-stack)
 - [Quick Start (Docker)](#quick-start-docker)
+- [Authentication](#authentication)
+- [Reconciliation](#reconciliation)
 - [Architecture](#architecture)
 - [Database Design](#database-design)
-- [Project Structure](#project-structure)
 - [API Endpoints](#api-endpoints)
 - [API Examples](#api-examples)
 - [Running Without Docker](#running-without-docker)
-- [Exploring the API](#exploring-the-api)
 - [Testing](#testing)
 - [Key Design Decisions](#key-design-decisions)
 - [Known Limitations](#known-limitations)
-- [Future Improvements](#future-improvements)
+- [Roadmap](#roadmap)
 - [Author](#author)
 
 ---
 
 ## Highlights
 
+- **Reconciliation engine.** Upload a custodian statement (CSV) and FinLedger matches it line by line against the ledger, reporting matched items, amount mismatches, items missing from the ledger and items missing from the statement. Every run is saved with its items as an audit trail.
 - **Concurrency-safe balances.** A test fires 10 simultaneous transfers at an account that can only afford 5. Before the fix, all 10 succeeded and €1,000 left an account holding €500. With optimistic locking and automatic retry, exactly 5 succeed and the books always balance.
-- **Idempotent transfers.** Clients can safely retry `POST /api/transfers` with an `Idempotency-Key` header: money moves at most once, and a retry returns the original result.
+- **Safe retries.** `POST /api/transfers` accepts an `Idempotency-Key`: money moves at most once per key, even across server crashes, thanks to a fencing token on each claim.
 - **Immutable history.** Transfers are undone with compensating reversal entries, never by editing or deleting records.
-- **Production-like testing.** Every test runs against a real PostgreSQL 19 container (Testcontainers), and the Flyway migrations are validated against the JPA entities on every run.
-- **One-command setup.** `docker compose up` starts PostgreSQL and the API. GitHub Actions runs the full suite on every push.
+- **Secure by default.** JWT authentication on every endpoint; users only ever see their own accounts, transfers and reconciliations.
+- **Production-like testing.** All 83 tests run against a real PostgreSQL 19 container (Testcontainers), and the Flyway migrations are validated against the JPA entities on every run. GitHub Actions runs the suite on every push.
 
 ---
 
 ## Features
 
-### Accounts
-- Create, list and retrieve accounts
-- New accounts start with a zero balance
+### Reconciliation
+- Upload a statement for an account and period (`multipart/form-data`)
+- Two-pass matching: by **reference** (transfer reference ID), then by **type + exact amount + value date within ±2 days** (settlement lag)
+- Four outcomes per item: `MATCHED`, `AMOUNT_MISMATCH`, `MISSING_IN_LEDGER`, `MISSING_IN_STATEMENT`
+- Net totals for both sides and the difference between them
+- Strict CSV validation: every problem reported at once, each with its line number
+- Saved runs that can be listed and re-opened later, exactly as they were
 
-### Transactions
-- Credit or debit an account
-- Reject debits when funds are insufficient
-- Paginated, filterable transaction history (`?page=0&size=20&type=DEBIT`), newest first
-- Monetary values use `BigDecimal`
+### Accounts and transactions
+- Create and view your own accounts
+- Credit and debit, with insufficient-funds checks
+- Paginated, filterable history (`?page=0&size=20&type=DEBIT`), newest first
+- Money is always `BigDecimal`
 
-### Transfers
-- Transfer funds between two accounts atomically
-- Both legs (`DEBIT` + `CREDIT`) share a `transferReferenceId`
+### Transfers and reversals
+- Atomic transfers; both legs share a `transferReferenceId`
+- Send from your own account to anyone's
 - Optional `Idempotency-Key` header for safe retries
-- Rejected when funds are insufficient, currencies differ, or source and destination are the same account
+- `POST /api/transfers/{ref}/reversal` returns the money as a new, linked transfer. Only the sender can reverse, and only once.
 
-### Reversals
-- `POST /api/transfers/{transferReferenceId}/reversal` moves the money back
-- Recorded as a new, linked transfer; the original entries are untouched
-- A transfer can be reversed only once, and a reversal cannot itself be reversed
+### Security
+- Register and log in to receive a signed JWT (HS256, 1-hour expiry)
+- Every endpoint except login, registration and API docs requires a valid token
+- Other users' data is reported as "not found" (404), never "forbidden" (403)
+- Passwords stored as BCrypt hashes
 
 ### Reliability
-- Optimistic locking (`@Version`) on accounts, with automatic retry on conflicts
-- `409 Conflict` only if a request keeps colliding after several retries
-- Consistent JSON error responses (`status`, `message`, `timestamp`)
+- Optimistic locking (`@Version`) with automatic retry on conflicts
+- Idempotency keys scoped per user, with stale-claim takeover and a 24-hour retention job
+- One consistent JSON error format, including line-level `details` for invalid uploads
 
 ---
 
@@ -80,17 +86,16 @@ FinLedger manages financial accounts, credit and debit transactions, account-to-
 | Area | Technology |
 |---|---|
 | Language | Java 21 |
-| Framework | Spring Boot 4.1.1 (Spring Web MVC, Spring Data JPA) |
-| Persistence | Hibernate 7 |
-| Database | PostgreSQL 19 |
+| Framework | Spring Boot 4.1.1 (Spring Web MVC, Spring Data JPA, Spring Security) |
+| Auth | OAuth2 Resource Server (Nimbus JWT), BCrypt |
+| Persistence | Hibernate 7, PostgreSQL 19 |
 | Migrations | Flyway |
-| Validation | Jakarta Bean Validation |
 | API Documentation | springdoc-openapi / Swagger UI |
-| Testing | JUnit 5, Mockito, MockMvc, Testcontainers |
+| Testing | JUnit 5, Mockito, MockMvc, Spring Security Test, Testcontainers |
 | Containers | Docker, Docker Compose |
 | CI | GitHub Actions |
 | Build | Maven (Maven Wrapper included) |
-
+ 
 ---
 
 ## Quick Start (Docker)
@@ -103,135 +108,223 @@ cd FinLedger
 docker compose up --build
 ```
 
-This starts:
-
 | Service | Address |
 |---|---|
 | API | http://localhost:8080 |
 | Swagger UI | http://localhost:8080/swagger-ui.html |
 | PostgreSQL | `localhost:5433` (user `postgres`, password `postgres`) |
 
-PostgreSQL is exposed on **5433** so it does not clash with a locally installed PostgreSQL on 5432. Flyway creates the schema automatically on first start.
-
-Useful commands:
+PostgreSQL is exposed on **5433** so it does not clash with a locally installed PostgreSQL. Flyway creates the schema on first start.
 
 ```bash
 docker compose up -d       # run in the background
 docker compose down        # stop (data is kept)
 docker compose down -v     # stop and wipe the database
 ```
+ 
+---
 
+## Authentication
+
+1. **Register:** `POST /api/auth/register` with `{"username": "...", "password": "..."}` (password: 8–72 characters)
+2. **Log in:** `POST /api/auth/login` returns `{"accessToken": "...", "tokenType": "Bearer", "expiresInSeconds": 3600}`
+3. **Call the API** with `Authorization: Bearer <accessToken>`
+
+In **Swagger UI**, log in via `/api/auth/login`, click **Authorize**, and paste the token.
+
+The [`http/finledger.http`](http/finledger.http) request collection logs in once and reuses the token for every request (IntelliJ IDEA HTTP client).
+ 
+---
+
+## Reconciliation
+
+A fund administrator receives statements from the custodian (the bank holding the cash) and must confirm every line agrees with the internal ledger. Anything that doesn't is a **break** to investigate.
+
+### Statement format
+
+```csv
+external_id,value_date,type,amount,reference
+CUST-1001,2026-12-01,CREDIT,1000.00,
+CUST-1002,2026-12-03,DEBIT,300.00,7f3c2a10-5b8e-4c1d-9f2a-3e6d8b1c4a77
+CUST-1003,2026-12-03,DEBIT,15.00,
+```
+
+- Columns are matched by name (any order, any case); `reference` is optional
+- Dates are `YYYY-MM-DD`; amounts are plain positive numbers with at most 2 decimals
+- Excel's UTF-8 byte-order mark and quoted fields are handled
+- Each `external_id` must be unique within the file; at most 10,000 rows
+
+A sample is included: [`http/sample-statement.csv`](http/sample-statement.csv).
+
+### How matching works
+
+| Pass | Rule | Result |
+|---|---|---|
+| 1. Reference | Statement `reference` equals a ledger `transferReferenceId` (same type) | `MATCHED`, or `AMOUNT_MISMATCH` if amounts differ |
+| 2. Amount + date | Same type, **exact** amount, value date within ±2 days; closest date wins, ties broken deterministically | `MATCHED` |
+| Leftovers | Statement lines with no partner / ledger entries with no partner | `MISSING_IN_LEDGER` / `MISSING_IN_STATEMENT` |
+
+Pass 2 never pairs different amounts. A wrong match would hide a real problem, while a flagged break only costs a quick manual check.
+
+### Example report (abridged)
+
+```json
+{
+  "id": 12,
+  "periodFrom": "2026-12-01",
+  "periodTo": "2026-12-31",
+  "clean": false,
+  "matched": 2,
+  "amountMismatches": 0,
+  "missingInLedger": 1,
+  "missingInStatement": 0,
+  "statementNet": 685.00,
+  "ledgerNet": 700.00,
+  "netDifference": -15.00,
+  "items": [
+    {
+      "status": "MISSING_IN_LEDGER",
+      "method": "NONE",
+      "statementLineNumber": 4,
+      "statementExternalId": "CUST-1003",
+      "statementAmount": 15.00,
+      "difference": 15.00
+    },
+    { "status": "MATCHED", "method": "AMOUNT_AND_DATE", "...": "..." }
+  ]
+}
+```
+
+Breaks are listed first. An invalid file returns `400` with every problem:
+
+```json
+{
+  "status": 400,
+  "message": "Statement file is invalid",
+  "details": [
+    "line 2: value_date 'not-a-date' is not a valid date (expected YYYY-MM-DD)",
+    "line 3: type 'REFUND' must be CREDIT or DEBIT",
+    "line 3: amount 'abc' is not a number"
+  ],
+  "timestamp": "2026-12-21T15:00:00"
+}
+```
+ 
 ---
 
 ## Architecture
 
-FinLedger follows a layered architecture: **Controller → Service → Repository**, with a thin retry/idempotency layer in front of the transactional services.
+Layered: **Controller → Service → Repository**, with a non-transactional retry/idempotency layer in front of the transactional services, and a pure (framework-free) reconciliation engine.
 
 ```mermaid
 flowchart TD
     Client["Client<br/>Swagger UI / .http file / curl"]
-
-    subgraph API["Controller Layer"]
+    SEC["Spring Security<br/>JWT validation"]
+ 
+    subgraph API["Controllers"]
+        AUC[AuthController]
         AC[AccountController]
         TC[TransactionController]
         TRC[TransferController]
+        RC[ReconciliationController]
     end
-
+ 
     subgraph RELIABILITY["Retry & Idempotency (not transactional)"]
         OLR[OptimisticLockRetry]
         RTS[RetryingTransferService]
         ITS[IdempotentTransferService]
     end
-
-    subgraph SERVICE["Service Layer (@Transactional)"]
+ 
+    subgraph SERVICE["Services (@Transactional)"]
+        AUS[AuthService]
         AS[AccountService]
         TS[TransactionService]
         TRS[TransferService]
+        RS[ReconciliationService]
     end
-
-    subgraph REPOSITORY["Repository Layer (Spring Data JPA)"]
-        AR[AccountRepository]
-        TR[TransactionRepository]
-        IKR[IdempotencyKeyRepository]
+ 
+    subgraph RECON["Reconciliation (plain Java)"]
+        P[StatementCsvParser]
+        E[ReconciliationEngine]
     end
-
+ 
     DB[("PostgreSQL<br/>schema managed by Flyway")]
-    EH["GlobalExceptionHandler<br/>ApiError JSON"]
-
-    Client -->|HTTP / JSON DTOs| API
-
+ 
+    Client --> SEC --> API
+    AUC --> AUS
     AC --> AS
     TC --> OLR --> TS
     TRC --> RTS --> TRS
     TRC --> ITS --> TRS
-
-    AS --> AR
-    TS --> AR
-    TS --> TR
-    TRS --> AR
-    TRS --> TR
-    ITS --> IKR
-
-    AR --> DB
-    TR --> DB
-    IKR --> DB
-
-    SERVICE -. Business errors .-> EH
-    EH -. HTTP 400 / 404 / 409 / 422 .-> Client
+    RC --> RS
+    RS --> P
+    RS --> E
+    SERVICE --> DB
+    ITS --> DB
 ```
 
-### Why the retry layer sits outside the transaction
+The retry layer is deliberately **not** `@Transactional`: after an optimistic-lock conflict the transaction is rolled back, so a retry must start a new one that re-reads fresh balances.
 
-When an optimistic-lock conflict happens, the whole transaction is rolled back. A retry must therefore start a **new** transaction that re-reads fresh balances. The retry layer is deliberately not `@Transactional`; each attempt calls into a `@Transactional` service through the Spring proxy, so every attempt gets its own transaction.
-
+The reconciliation engine and parser have no Spring or database dependencies, so the matching rules are unit-tested in milliseconds.
+ 
 ---
 
 ## Database Design
 
 ```mermaid
 erDiagram
+    USERS ||--o{ ACCOUNTS : owns
     ACCOUNTS ||--o{ TRANSACTIONS : has
-
+    USERS ||--o{ IDEMPOTENCY_KEYS : sends
+    ACCOUNTS ||--o{ RECONCILIATION_RUNS : reconciled_in
+    RECONCILIATION_RUNS ||--o{ RECONCILIATION_ITEMS : contains
+ 
+    USERS {
+        bigint id PK
+        varchar username UK
+        varchar password_hash
+    }
     ACCOUNTS {
         bigint id PK
-        varchar owner
+        bigint user_id FK
         numeric balance
         varchar currency
         bigint version "optimistic lock"
     }
-
     TRANSACTIONS {
         bigint id PK
-        numeric amount
-        varchar type "CREDIT or DEBIT"
-        timestamp created_at
         bigint account_id FK
+        varchar type "CREDIT or DEBIT"
+        numeric amount
+        timestamp created_at
         uuid transfer_reference_id "shared by both legs"
         uuid reverses_transfer_reference_id "set on reversal legs"
     }
-
     IDEMPOTENCY_KEYS {
         bigint id PK
-        varchar idempotency_key UK
-        varchar request_hash "SHA-256"
+        bigint user_id FK
+        varchar idempotency_key "unique per user"
         varchar status "IN_PROGRESS or COMPLETED"
-        uuid transfer_reference_id
-        timestamp created_at
+        uuid claim_token "fencing token"
     }
-```
-
-A transfer creates two linked entries:
-
-```text
-Source account       DEBIT  €200   transfer_reference_id = 7f3c...
-Destination account  CREDIT €200   transfer_reference_id = 7f3c...
-```
-
-A reversal creates two more, pointing back at the original:
-
-```text
-Destination account  DEBIT  €200   transfer_reference_id = a91e...   reverses = 7f3c...
-Source account       CREDIT €200   transfer_reference_id = a91e...   reverses = 7f3c...
+    RECONCILIATION_RUNS {
+        bigint id PK
+        bigint account_id FK
+        date period_from
+        date period_to
+        int matched_count
+        numeric statement_net
+        numeric ledger_net
+    }
+    RECONCILIATION_ITEMS {
+        bigint id PK
+        bigint run_id FK
+        varchar status
+        varchar method
+        numeric statement_amount
+        numeric ledger_amount
+        numeric difference
+    }
 ```
 
 ### Migrations
@@ -239,338 +332,198 @@ Source account       CREDIT €200   transfer_reference_id = a91e...   reverses 
 | Version | Description |
 |---|---|
 | `V1__init.sql` | Initial schema |
-| `V2__add_indexes.sql` | Index for paginated history `(account_id, created_at DESC)` and for transfer lookups |
-| `V3__add_reversal_link.sql` | Reversal link column and index |
-
----
-
-## Project Structure
-
-```text
-src/main/java/com/pkonto/finledger
-├── config/          OpenApiConfig
-├── controller/      AccountController, TransactionController, TransferController
-├── dto/             Request/response DTOs, PageResponse, TransferResponse, ReversalResponse
-├── entity/          Account, Transaction, IdempotencyKey
-├── enums/           TransactionType, IdempotencyStatus
-├── exception/       ApiError, GlobalExceptionHandler
-├── repository/      AccountRepository, TransactionRepository, IdempotencyKeyRepository
-└── service/
-    ├── AccountService
-    ├── TransactionService          @Transactional credits, debits, history
-    ├── TransferService             @Transactional transfers and reversals
-    ├── OptimisticLockRetry         retry with backoff on lock conflicts
-    ├── RetryingTransferService     transfers + reversals with retry
-    └── IdempotentTransferService   Idempotency-Key handling
-
-src/main/resources/
-├── application.properties          PostgreSQL + Flyway configuration (env-based)
-└── db/migration/                   Flyway migrations V1–V3
-
-src/test/
-├── java/...                        Unit, integration and concurrency tests
-└── resources/
-    └── application-test.properties Testcontainers PostgreSQL configuration
-
-http/finledger.http                 Manual request collection
-Dockerfile                          Multi-stage build (JDK build → JRE runtime)
-docker-compose.yml                  PostgreSQL + API
-.github/workflows/ci.yml            GitHub Actions pipeline
-```
-
+| `V2__add_indexes.sql` | Indexes for paginated history and transfer lookups |
+| `V3__add_reversal_link.sql` | Link reversal entries to the transfer they undo |
+| `V4__idempotency_expiry.sql` | Fencing token for idempotency claims; index for cleanup |
+| `V5__users.sql` | Users; account ownership |
+| `V6__ownership.sql` | Idempotency keys unique per user |
+| `V7__reconciliation.sql` | Saved reconciliation runs and items |
+ 
 ---
 
 ## API Endpoints
 
-Base URL: `http://localhost:8080`
+Base URL: `http://localhost:8080`. All endpoints except `/api/auth/**` and the API docs require `Authorization: Bearer <token>`.
 
 | Method | Endpoint | Description | Success |
 |---|---|---|---|
-| `POST` | `/api/accounts` | Create an account | `201 Created` |
-| `GET` | `/api/accounts` | Retrieve all accounts | `200 OK` |
-| `GET` | `/api/accounts/{id}` | Retrieve an account by ID | `200 OK` |
-| `POST` | `/api/accounts/{accountId}/transactions` | Credit or debit an account | `201 Created` |
-| `GET` | `/api/accounts/{accountId}/transactions` | Paginated history (`page`, `size` ≤ 100, optional `type`) | `200 OK` |
-| `POST` | `/api/transfers` | Transfer funds (optional `Idempotency-Key` header) | `201 Created` |
-| `POST` | `/api/transfers/{transferReferenceId}/reversal` | Reverse a transfer | `201 Created` |
+| `POST` | `/api/auth/register` | Create a user | `201` |
+| `POST` | `/api/auth/login` | Get a JWT | `200` |
+| `POST` | `/api/accounts` | Create an account | `201` |
+| `GET` | `/api/accounts` | Your accounts | `200` |
+| `GET` | `/api/accounts/{id}` | One of your accounts | `200` |
+| `POST` | `/api/accounts/{id}/transactions` | Credit or debit | `201` |
+| `GET` | `/api/accounts/{id}/transactions` | Paginated history (`page`, `size` ≤ 100, `type`) | `200` |
+| `POST` | `/api/transfers` | Transfer (optional `Idempotency-Key`) | `201` |
+| `POST` | `/api/transfers/{ref}/reversal` | Reverse your transfer | `201` |
+| `POST` | `/api/accounts/{id}/reconciliations?from=&to=` | Upload a statement (multipart `file`) | `201` |
+| `GET` | `/api/accounts/{id}/reconciliations` | Past runs (summaries) | `200` |
+| `GET` | `/api/accounts/{id}/reconciliations/{runId}` | One saved run with all items | `200` |
 
 ### Errors
 
 | Status | When |
 |---|---|
-| `400 Bad Request` | Insufficient funds, currency mismatch, same-account transfer, invalid data or parameters, reversing a reversal |
-| `404 Not Found` | Account or transfer does not exist |
-| `409 Conflict` | Repeated concurrent conflict, transfer already reversed, or the same `Idempotency-Key` is still being processed |
-| `422 Unprocessable Entity` | `Idempotency-Key` reused with a different request body |
-
-All errors share one format:
+| `400` | Insufficient funds, currency mismatch, invalid data or parameters, invalid statement file (with `details`), reversing a reversal |
+| `401` | Missing, malformed, expired or forged token; wrong login |
+| `404` | Not found, **or belongs to another user** |
+| `409` | Repeated concurrent conflict, already reversed, username taken, idempotency key still in progress |
+| `413` | Statement file larger than 2 MB |
+| `422` | `Idempotency-Key` reused with a different request |
 
 ```json
-{
-  "status": 400,
-  "message": "Insufficient funds",
-  "timestamp": "2026-12-07T01:00:00"
-}
+{ "status": 400, "message": "Insufficient funds", "timestamp": "2026-12-21T15:00:00" }
 ```
-
+ 
 ---
 
 ## API Examples
 
-### Create an account
-
-```http
-POST /api/accounts
-Content-Type: application/json
-
-{
-  "owner": "Demo User",
-  "currency": "EUR"
-}
-```
-
-### Credit an account
-
-```http
-POST /api/accounts/1/transactions
-Content-Type: application/json
-
-{
-  "amount": 1000.00,
-  "type": "CREDIT"
-}
-```
-
-### Transfer funds (idempotent)
+### Idempotent transfer
 
 ```http
 POST /api/transfers
-Content-Type: application/json
+Authorization: Bearer <token>
 Idempotency-Key: 6b1f0c2e-4d7a-4a51-9a51-0c7e2b9d1f11
-
-{
-  "fromAccountId": 1,
-  "toAccountId": 2,
-  "amount": 200.00
-}
+Content-Type: application/json
+ 
+{ "fromAccountId": 1, "toAccountId": 2, "amount": 200.00 }
 ```
 
-Response `201 Created`:
-
-```http
-Idempotent-Replayed: false
-```
-
-```json
-{
-  "transferReferenceId": "7f3c2a10-5b8e-4c1d-9f2a-3e6d8b1c4a77",
-  "fromAccountId": 1,
-  "toAccountId": 2,
-  "amount": 200.00
-}
-```
-
-Sending the same request again with the same key returns the **same** body with `Idempotent-Replayed: true`, and no money moves.
+`201 Created` with `Idempotent-Replayed: false`. The same request again returns the **same** body with `Idempotent-Replayed: true`, and no money moves.
 
 ### Reverse a transfer
 
 ```http
 POST /api/transfers/7f3c2a10-5b8e-4c1d-9f2a-3e6d8b1c4a77/reversal
+Authorization: Bearer <token>
 ```
 
-Response `201 Created`:
+### Reconcile a statement
 
-```json
-{
-  "reversalReferenceId": "a91e6d44-2c0b-4f83-8e1a-5d7c9b2f3e10",
-  "originalTransferReferenceId": "7f3c2a10-5b8e-4c1d-9f2a-3e6d8b1c4a77",
-  "fromAccountId": 2,
-  "toAccountId": 1,
-  "amount": 200.00
-}
+```bash
+curl -X POST "http://localhost:8080/api/accounts/1/reconciliations?from=2026-12-01&to=2026-12-31" \
+  -H "Authorization: Bearer $TOKEN" \
+  -F "file=@http/sample-statement.csv"
 ```
-
-### Transaction history
-
-```http
-GET /api/accounts/1/transactions?page=0&size=20&type=DEBIT
-```
-
-```json
-{
-  "content": [
-    {
-      "id": 42,
-      "amount": 200.00,
-      "type": "DEBIT",
-      "createdAt": "2026-12-07T01:00:00",
-      "accountId": 1,
-      "transferReferenceId": "7f3c2a10-5b8e-4c1d-9f2a-3e6d8b1c4a77",
-      "reversesTransferReferenceId": null
-    }
-  ],
-  "page": 0,
-  "size": 20,
-  "totalElements": 1,
-  "totalPages": 1
-}
-```
-
+ 
 ---
 
 ## Running Without Docker
 
-### Prerequisites
-
-- JDK 21
-- PostgreSQL
-- Git
-
-The Maven Wrapper is included, so a separate Maven installation is not required.
-
-### 1. Create the database
+**Prerequisites:** JDK 21, PostgreSQL, Git.
 
 ```sql
 CREATE DATABASE finledger;
 ```
-
-Flyway creates and upgrades the schema on startup. Hibernate only validates it (`ddl-auto=validate`).
-
-### 2. Configure credentials
-
-Credentials are read from environment variables and never stored in source control:
 
 | Variable | Required | Default |
 |---|---|---|
 | `DB_PASSWORD` | Yes | None |
 | `DB_USERNAME` | No | `postgres` |
 | `DB_URL` | No | `jdbc:postgresql://localhost:5432/finledger` |
-
-Windows PowerShell:
-
-```powershell
-$env:DB_PASSWORD="your_password"
-```
-
-macOS / Linux:
-
-```bash
-export DB_PASSWORD=your_password
-```
-
-In IntelliJ IDEA: **Run → Edit Configurations → Environment variables**.
-
-### 3. Run
+| `JWT_SECRET` | In any real environment | A local-development-only value |
 
 ```bash
 ./mvnw spring-boot:run        # macOS / Linux
 .\mvnw.cmd spring-boot:run    # Windows
 ```
 
----
-
-## Exploring the API
-
-- **Swagger UI:** http://localhost:8080/swagger-ui.html
-- **OpenAPI spec:** http://localhost:8080/v3/api-docs
-- **Request collection:** [`http/finledger.http`](http/finledger.http) has ready-made requests for every endpoint. Open it in IntelliJ IDEA, or in VS Code with the REST Client extension.
-
+Flyway creates and upgrades the schema on startup; Hibernate only validates it.
+ 
 ---
 
 ## Testing
 
 ```bash
-./mvnw test        # macOS / Linux
-.\mvnw.cmd test    # Windows
+./mvnw test
 ```
 
-**Docker must be running.** Integration tests start a throwaway **PostgreSQL 19** container through Testcontainers. Flyway builds the schema from the real migrations, and Hibernate validates it against the entities, so a mismatch between migrations and code fails the build.
+**Docker must be running:** integration tests start a throwaway PostgreSQL 19 container via Testcontainers, Flyway applies the real migrations, and Hibernate validates them against the entities.
 
 | Test Class | Type | Coverage |
 |---|---|---|
-| `TransactionServiceTest` | Unit / Mockito | Credit, debit, insufficient funds |
-| `TransferServiceTest` | Unit / Mockito | Successful transfer, insufficient funds |
-| `FinLedgerIntegrationTest` | Integration / MockMvc | Account creation and transfer end to end |
+| `ReconciliationEngineTest` | Unit | Reference and amount/date matching, tolerance, tie-breaking, totals |
+| `StatementCsvParserTest` | Unit | Header handling, BOM, quoting, line-numbered errors, limits |
+| `ReconciliationIntegrationTest` | Integration | Upload, all four statuses, saved runs, invalid files, ownership |
+| `SecurityIntegrationTest` | Integration | No/malformed/expired/forged/foreign-issuer tokens; cross-user access |
+| `AuthIntegrationTest` | Integration | Registration, hashing, login, token contents |
 | `TransferConcurrencyTest` | Concurrency | 10 parallel transfers: exactly 5 succeed, money conserved |
-| `DebitConcurrencyTest` | Concurrency | 10 parallel debits: exactly 5 succeed, balance never negative |
-| `IdempotencyIntegrationTest` | Integration | Replay, key reuse with a different body, key freed after failure |
-| `ReversalIntegrationTest` | Integration | Reversal, double reversal, unknown transfer, reversing a reversal, spent funds |
-| `TransactionHistoryIntegrationTest` | Integration | Pagination, ordering, type filter, parameter validation |
+| `DebitConcurrencyTest` | Concurrency | 10 parallel debits: exactly 5 succeed, never negative |
+| `IdempotencyIntegrationTest` | Integration | Replay, changed body, released key, per-user keys |
+| `IdempotencyExpiryIntegrationTest` | Integration | Stale takeover, fencing token, concurrent duplicates, cleanup |
+| `ReversalIntegrationTest` | Integration | Reversal, double reversal, unknown transfer, spent funds |
+| `TransactionHistoryIntegrationTest` | Integration | Pagination, ordering, filtering, validation |
+| `FinLedgerIntegrationTest` | Integration | Account creation and transfer end to end |
+| `TransactionServiceTest`, `TransferServiceTest` | Unit / Mockito | Business rules and ownership checks |
 | `FinLedgerApplicationTests` | Smoke | Application context loads |
 
 ```text
-23 tests passing
+83 tests passing
 ```
 
-GitHub Actions runs the full suite, including the Testcontainers tests, on every push and pull request.
-
+A shared `DatabaseCleaner` empties every table before each test, so no test depends on which ones ran before it. (This was added after CI caught a test that only passed in Windows' alphabetical test order.)
+ 
 ---
 
 ## Key Design Decisions
 
+### Conservative reconciliation
+Matching by reference first, then by exact amount within a settlement window, and never pairing different amounts without a reference. False matches hide problems; flagged breaks are cheap to check. The engine is pure and deterministic: the same inputs always produce the same report.
+
+### Saved runs as an audit trail
+Each run stores the values it compared, not just IDs, so a past report still shows exactly what was compared even if the ledger changes later.
+
 ### Optimistic locking with retry
+`UPDATE ... WHERE id = ? AND version = ?` rejects writes based on stale data; the transaction rolls back and `OptimisticLockRetry` retries it (up to 5 times, randomised backoff) in a fresh transaction. Chosen over pessimistic locking: conflicts are rare, no locks are held during a request, and there are no lock-ordering deadlocks between the two accounts of a transfer.
 
-Concurrent updates to the same account previously caused **lost updates**: two requests read the same balance, and the second write silently overwrote the first. A concurrency test reproduced this before any fix was written.
+### Idempotency keys with a fencing token
+1. The key is claimed in its own transaction; a unique constraint on `(user_id, key)` lets only one request win.
+2. The transfer and marking the key `COMPLETED` commit **together**.
+3. A claim abandoned by a crashed request can be taken over after 5 minutes. Each claim carries a random token, and completion is a conditional update on that token, so a slow original request whose claim was taken over can never complete; its transfer rolls back.
+4. Keys are kept for 24 hours, then deleted by a scheduled job.
 
-`Account` now has a `@Version` column. Every update runs `UPDATE ... WHERE id = ? AND version = ?`, so a write based on stale data matches zero rows and the whole transaction rolls back. `OptimisticLockRetry` then retries the operation (up to 5 attempts, with randomised backoff) in a fresh transaction.
+### 404 instead of 403
+Someone else's account is reported exactly like a missing one, so the API never confirms that a resource exists.
 
-Optimistic locking was chosen over pessimistic locking (`SELECT ... FOR UPDATE`) because conflicts are rare in normal use, it holds no database locks while a request runs, and it avoids lock-ordering deadlocks between the two accounts of a transfer.
-
-### Idempotency keys
-
-A client that times out cannot know whether a transfer happened. With an `Idempotency-Key`:
-
-1. The key is **claimed** in its own transaction. A unique constraint guarantees only one request wins.
-2. The transfer and marking the key `COMPLETED` commit **in the same transaction**, so a transfer can never succeed without its key being recorded.
-3. A repeat with the same key and body returns the original result. The same key with a different body returns `422`.
-4. If the transfer fails, nothing moved, so the key is released and the client may retry.
+### Stateless JWT
+No server-side sessions; every request carries a signed token. Signature, expiry and issuer are validated on every call. Services take the user ID as a parameter rather than reading the security context, which keeps them plain and testable.
 
 ### Compensating entries instead of edits
-
-Ledger history is append-only. A reversal is a new transfer in the opposite direction, linked through `reverses_transfer_reference_id`. Both the original and the reversal stay visible, giving a complete audit trail. Concurrent reversal attempts are serialised by the same optimistic locking that protects transfers.
+History is append-only. A reversal is a new transfer in the opposite direction, linked to the original.
 
 ### Flyway over `ddl-auto=update`
-
-Schema changes are versioned SQL files that are reviewed in git and applied exactly once, in order. Hibernate only validates. The pre-existing database was baselined at `V1` so it could adopt Flyway without being recreated.
-
-### Index-aligned pagination
-
-Transaction history is always sorted by `created_at DESC, id DESC`, which matches the `(account_id, created_at DESC)` index. Clients cannot choose arbitrary sort columns, so every page is served efficiently. The `id` tie-breaker keeps page boundaries stable. Page size is capped at 100.
-
-### Testing on the real database
-
-H2 differs from PostgreSQL in locking, types and error behaviour. Running the tests on PostgreSQL via Testcontainers means the concurrency tests exercise real row locking and the migrations are tested on every run.
+Schema changes are reviewed SQL files applied exactly once, in order; Hibernate only validates.
 
 ### Other decisions
-
-- **`BigDecimal`** for all money, never floating point.
-- **DTOs** instead of exposing JPA entities, including a custom `PageResponse` so the JSON shape stays stable.
-- **One error format** (`ApiError`) for business errors, validation failures and bad parameters.
-- **Credentials from environment variables**, never committed.
+- `BigDecimal` for all money; strict input parsing (no thousands separators, no exponents, at most 2 decimals)
+- DTOs instead of exposing entities
+- One error format (`ApiError`), with optional `details`
+- Credentials and secrets from environment variables
 
 ---
 
 ## Known Limitations
 
-- **Stale idempotency keys.** If the server crashes after claiming a key but before the transfer commits, the key stays `IN_PROGRESS` and keeps returning `409`. A production system would expire such keys after a timeout.
-- **Single currency per transfer.** Cross-currency transfers are rejected; there is no FX support.
-- **No authentication.** All endpoints are public.
+- **Timing differences at period edges.** A transaction booked on the last day of a period that settles at the custodian a day or two later appears as `MISSING_IN_STATEMENT` for that period. Real reconciliation tools carry these forward as expected timing differences.
+- **No break workflow yet.** Breaks are reported and saved, but can't yet be marked as investigated or resolved.
+- **Single currency per transfer**, no FX.
+- **HS256 shared secret.** Fine for a single service; a multi-service setup would use RS256 with key rotation.
 
 ---
 
-## Future Improvements
+## Roadmap
 
-- Expiry and cleanup for stale or old idempotency keys
-- Authentication and authorization with Spring Security and JWT
-- Observability: Spring Boot Actuator, metrics and structured logging
-- Transactional outbox for publishing transfer events
-- Multi-currency accounts with FX rates
-- Cloud deployment
+- Investment performance from cash flows: IRR (XIRR), TVPI, DPI, time-weighted return
+- Management fee and simple carried interest calculations
+- Break workflow: mark breaks as investigated/resolved with comments
+- Observability: Actuator, Prometheus, Grafana
+- Deployment with a live demo
+- A small web UI, including a reconciliation screen
 
 ---
 
 ## Author
 
-**pkonto04**
-
-GitHub: https://github.com/pkonto04
+**pkonto04** · https://github.com/pkonto04
+ 
