@@ -5,6 +5,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -29,6 +30,9 @@ public class SecurityConfig {
 
     public static final String ISSUER = "finledger";
 
+    // The default secret in application.properties starts with this
+    static final String DEV_SECRET_PREFIX = "local-dev-only";
+
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
 
@@ -50,6 +54,8 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/api/auth/**").permitAll()
                         .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
+                        // Platform health checks: up/down only
+                        .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
                         // Otherwise unexpected server errors would be reported as 401
                         .requestMatchers("/error").permitAll()
                         .anyRequest().authenticated())
@@ -68,7 +74,16 @@ public class SecurityConfig {
     }
 
     @Bean
-    public SecretKey jwtSigningKey(@Value("${finledger.jwt.secret}") String secret) {
+    public SecretKey jwtSigningKey(@Value("${finledger.jwt.secret}") String secret, Environment environment) {
+        return signingKey(secret, environment.matchesProfiles("prod"));
+    }
+
+    /** Validates the secret and builds the HS256 key. Static so it can be unit-tested directly. */
+    static SecretKey signingKey(String secret, boolean production) {
+        if (production && secret.startsWith(DEV_SECRET_PREFIX)) {
+            throw new IllegalStateException(
+                    "Refusing to start: the development JWT secret must not be used in production. Set JWT_SECRET.");
+        }
         byte[] bytes = secret.getBytes(StandardCharsets.UTF_8);
         if (bytes.length < 32) {
             throw new IllegalStateException("finledger.jwt.secret must be at least 32 bytes for HS256");

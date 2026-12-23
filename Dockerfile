@@ -13,6 +13,14 @@ RUN ./mvnw -q package -DskipTests
 # ---- Run stage: only the JRE and the jar ----
 FROM eclipse-temurin:21-jre
 WORKDIR /app
+
+# Don't run as root inside the container
+RUN useradd --system --uid 1001 finledger
 COPY --from=build /app/target/*.jar app.jar
+USER finledger
+
 EXPOSE 8080
-ENTRYPOINT ["java", "-jar", "app.jar"]
+
+# Cap the heap at 75% of the container's memory (free tiers have ~512 MB);
+# SerialGC uses the least memory, which suits a single small instance
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-XX:+UseSerialGC", "-jar", "app.jar"]

@@ -27,6 +27,12 @@
 
 	<dependencies>
 
+		<!-- Health endpoint for the hosting platform -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-actuator</artifactId>
+		</dependency>
+
 		<!-- Spring Security test support: mock JWTs in MockMvc -->
 		<dependency>
 			<groupId>org.springframework.security</groupId>
