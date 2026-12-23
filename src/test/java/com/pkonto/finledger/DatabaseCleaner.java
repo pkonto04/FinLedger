@@ -15,6 +15,7 @@ final class DatabaseCleaner {
         // CASCADE handles foreign keys regardless of order; flyway_schema_history is left alone
         jdbcTemplate.execute("""
                 TRUNCATE TABLE
+                    investment_fee_terms,
                     investment_valuations,
                     investment_cash_flows,
                     fund_investments,
