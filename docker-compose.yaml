@@ -4,7 +4,7 @@ services:
     environment:
       POSTGRES_DB: finledger
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: Kata4life!
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres}
     ports:
       - "5433:5432"
     volumes:
@@ -20,7 +20,7 @@ services:
     environment:
       DB_URL: jdbc:postgresql://postgres:5432/finledger
       DB_USERNAME: postgres
-      DB_PASSWORD: Kata4life!
+      DB_PASSWORD: ${DB_PASSWORD:-postgres}
     ports:
       - "8080:8080"
     depends_on:
