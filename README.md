@@ -24,6 +24,7 @@ FinLedger is a REST backend in **Java 21**, **Spring Boot** and **PostgreSQL**. 
 - [Reconciliation](#reconciliation)
 - [Investment Performance](#investment-performance)
 - [Fees and Carried Interest](#fees-and-carried-interest)
+- [Excel Companion](#excel-companion)
 - [Architecture](#architecture)
 - [Database Design](#database-design)
 - [API Endpoints](#api-endpoints)
@@ -42,6 +43,7 @@ FinLedger is a REST backend in **Java 21**, **Spring Boot** and **PostgreSQL**. 
 - **Reconciliation engine.** Upload a custodian statement (CSV) and FinLedger matches it line by line against the ledger, reporting matched items, amount mismatches, items missing from the ledger and items missing from the statement. Every run is saved with its items as an audit trail.
 - **Investment performance.** Record a fund commitment's capital calls, distributions and NAVs, and get DPI, RVPI, TVPI, IRR (matching Excel's XIRR) and time-weighted return as of any date, with NAV rolled forward between valuations.
 - **Fees and carried interest.** Quarterly management fee schedules (committed capital during the investment period, net invested capital afterwards) and a European waterfall (return of capital, 8% preferred return, GP catch-up, 80/20 split), on realised cash or as if liquidated at NAV for accrued carry.
+- **Verified in Excel.** A companion workbook pulls performance, fees and the waterfall from the API with Power Query, recalculates every figure with Excel's own formulas (XIRR, SUMIFS, SUMPRODUCT) and flags any difference. All checks pass; a one-page report is generated from the same live data.
 - **Concurrency-safe balances.** A test fires 10 simultaneous transfers at an account that can only afford 5. Before the fix, all 10 succeeded and €1,000 left an account holding €500. With optimistic locking and automatic retry, exactly 5 succeed and the books always balance.
 - **Safe retries.** `POST /api/transfers` accepts an `Idempotency-Key`: money moves at most once per key, even across server crashes, thanks to a fencing token on each claim.
 - **Immutable history.** Transfers are undone with compensating reversal entries, never by editing or deleting records.
@@ -330,6 +332,29 @@ With a full catch-up, once profit is large enough the GP ends up with **exactly*
 - Net invested capital treats distributions as returning capital first; a real fund tracks the cost of each realised investment.
 - The preferred return compounds on each contribution until the as-of date; a full LPA calculation also stops accrual on capital already returned.
 - One investment is treated as the whole fund (no fund-level aggregation or GP commitment).
+
+---
+
+## Excel Companion
+
+[![One-page performance report](reports/report-preview.png)](reports/FinLedger-report.pdf)
+
+Two deliverables in [`reports/`](reports):
+
+| File | What it is |
+|---|---|
+| [`FinLedger-checks.xlsx`](reports/FinLedger-checks.xlsx) | Independent verification. Excel recalculates paid-in, DPI, RVPI, TVPI, IRR (`XIRR`), the quarterly management fees and every waterfall tier with its own formulas, and compares each figure with the API's. |
+| [`FinLedger-report.pdf`](reports/FinLedger-report.pdf) | A one-page fund report: KPI tiles, the cumulative net cash flow J-curve, the fee schedule and the LP/GP carry split, all from live API data. |
+
+**How it works**
+
+- **Power Query** calls the API directly (`Web.Contents` with a bearer token from the login endpoint) for performance, fees, the waterfall and the cash-flow history, and turns the JSON into Excel tables.
+- The **Checks** sheet looks up the API's values (`XLOOKUP`) next to Excel's own calculations and shows `OK` or `DIFF` for each; a summary cell reports *All checks pass*.
+- **Data → Refresh All** re-fetches everything for the as-of date on the Inputs sheet and re-runs every check.
+
+To use it: start the API, log in, paste the `accessToken` into `Inputs!B11`, then **Refresh All**. (The token cell is left empty in the repository.)
+
+One detail the checks surface: a 2% fee on €2m is €40,000 a year, but the four quarterly amounts sum to **€39,999.99**, because each quarter is rounded to cents on its own. FinLedger reports the total as the sum of the rounded quarters, so a fee notice always adds up line by line.
 
 ---
 
