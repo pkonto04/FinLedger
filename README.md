@@ -1,8 +1,8 @@
 # FinLedger
 
-**A ledger built around what fund operations care about: accurate balances, a complete audit trail, reconciliation against external statements, and investment performance from cash flows.**
+**A ledger built around what fund operations care about: accurate balances, a complete audit trail, reconciliation against external statements, investment performance from cash flows, and fund fees.**
 
-FinLedger is a REST backend in **Java 21**, **Spring Boot** and **PostgreSQL**. It manages accounts, transactions, transfers and reversals, reconciles a custodian's statement against its own books (flagging every break), and calculates private-markets performance (IRR, TVPI, DPI, RVPI and time-weighted return) from contributions, distributions and valuations. It is built to stay correct under the conditions that cause real money errors: concurrent updates, client retries, server crashes mid-request and messy input files.
+FinLedger is a REST backend in **Java 21**, **Spring Boot** and **PostgreSQL**. It manages accounts, transactions, transfers and reversals, reconciles a custodian's statement against its own books (flagging every break), calculates private-markets performance (IRR, TVPI, DPI, RVPI and time-weighted return) from contributions, distributions and valuations, and works out management fees and carried interest through a European distribution waterfall. It is built to stay correct under the conditions that cause real money errors: concurrent updates, client retries, server crashes mid-request and messy input files.
 
 ![CI](https://github.com/pkonto04/FinLedger/actions/workflows/ci.yml/badge.svg)
 ![Java](https://img.shields.io/badge/Java-21-orange)
@@ -10,7 +10,7 @@ FinLedger is a REST backend in **Java 21**, **Spring Boot** and **PostgreSQL**. 
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-19-blue)
 ![Flyway](https://img.shields.io/badge/migrations-Flyway-red)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED)
-![Tests](https://img.shields.io/badge/tests-103%20passing-success)
+![Tests](https://img.shields.io/badge/tests-126%20passing-success)
 
 ---
 
@@ -23,6 +23,7 @@ FinLedger is a REST backend in **Java 21**, **Spring Boot** and **PostgreSQL**. 
 - [Authentication](#authentication)
 - [Reconciliation](#reconciliation)
 - [Investment Performance](#investment-performance)
+- [Fees and Carried Interest](#fees-and-carried-interest)
 - [Architecture](#architecture)
 - [Database Design](#database-design)
 - [API Endpoints](#api-endpoints)
@@ -40,11 +41,12 @@ FinLedger is a REST backend in **Java 21**, **Spring Boot** and **PostgreSQL**. 
 
 - **Reconciliation engine.** Upload a custodian statement (CSV) and FinLedger matches it line by line against the ledger, reporting matched items, amount mismatches, items missing from the ledger and items missing from the statement. Every run is saved with its items as an audit trail.
 - **Investment performance.** Record a fund commitment's capital calls, distributions and NAVs, and get DPI, RVPI, TVPI, IRR (matching Excel's XIRR) and time-weighted return as of any date, with NAV rolled forward between valuations.
+- **Fees and carried interest.** Quarterly management fee schedules (committed capital during the investment period, net invested capital afterwards) and a European waterfall (return of capital, 8% preferred return, GP catch-up, 80/20 split), on realised cash or as if liquidated at NAV for accrued carry.
 - **Concurrency-safe balances.** A test fires 10 simultaneous transfers at an account that can only afford 5. Before the fix, all 10 succeeded and €1,000 left an account holding €500. With optimistic locking and automatic retry, exactly 5 succeed and the books always balance.
 - **Safe retries.** `POST /api/transfers` accepts an `Idempotency-Key`: money moves at most once per key, even across server crashes, thanks to a fencing token on each claim.
 - **Immutable history.** Transfers are undone with compensating reversal entries, never by editing or deleting records.
 - **Secure by default.** JWT authentication on every endpoint; users only ever see their own accounts, transfers and reconciliations.
-- **Production-like testing.** All 103 tests run against a real PostgreSQL 19 container (Testcontainers), and the Flyway migrations are validated against the JPA entities on every run. GitHub Actions runs the suite on every push.
+- **Production-like testing.** All 126 tests run against a real PostgreSQL 19 container (Testcontainers), and the Flyway migrations are validated against the JPA entities on every run. GitHub Actions runs the suite on every push.
 
 ---
 
@@ -64,6 +66,12 @@ FinLedger is a REST backend in **Java 21**, **Spring Boot** and **PostgreSQL**. 
 - IRR solved like Excel's XIRR (Newton's method with a bisection fallback), verified against Excel's documented example
 - NAV rolled forward for cash flows since the last valuation; cost basis before the first valuation
 - Time-weighted return by linked Modified Dietz between valuations
+
+### Fees and carried interest
+- Fee terms per investment: fee start, investment period end, two fee rates, hurdle, carry and catch-up
+- Management fee accrued daily (ACT/365), reported by calendar quarter, pro-rated at the edges
+- European waterfall with tier-by-tier LP and GP amounts and the effective carry rate
+- Realised carry (distributions paid) or accrued carry (distributions + NAV)
 
 ### Accounts and transactions
 - Create and view your own accounts
@@ -265,6 +273,66 @@ The IRR equals Excel's `=XIRR()` on the same flows (15.82%). The calculator is p
 
 ---
 
+## Fees and Carried Interest
+
+The GP earns a **management fee** for running the fund and **carried interest** (a share of profit) for performing.
+
+### Management fee
+
+| Period | Basis | Typical rate |
+|---|---|---|
+| Investment period | Committed capital, even before it is called | 2% a year |
+| Afterwards | Net invested capital (paid-in − distributed, floored at zero) | 1.5% a year |
+
+Accrued daily (rate ÷ 365 × basis) and reported by calendar quarter. Each quarter is rounded to cents and the total is the sum of the quarters, so a schedule always adds up.
+
+### European distribution waterfall
+
+| Tier | LP | GP | Until |
+|---|---|---|---|
+| 1. Return of capital | 100% | | LPs have their paid-in capital back |
+| 2. Preferred return | 100% | | LPs have earned the hurdle (e.g. 8% a year, compounded) |
+| 3. GP catch-up | | 100% | The GP has its carry share (e.g. 20%) of all profit so far |
+| 4. Carried interest split | 80% | 20% | Everything after that |
+
+With a full catch-up, once profit is large enough the GP ends up with **exactly** its carry share of total profit: the hurdle decides *when* the GP starts sharing, not the final split. The catch-up needed is carry ÷ (catch-up rate − carry) × preferred return, a quarter of the preferred return for 20% carry.
+
+| `basis` | Distributable cash | Answers |
+|---|---|---|
+| `REALISED` (default) | Distributions paid | How much carry has the GP earned? |
+| `HYPOTHETICAL_LIQUIDATION` | Distributions + rolled-forward NAV | What is the accrued carry if the fund sold everything today? |
+
+### Example
+
+`GET /api/investments/1/waterfall?asOf=2025-01-01` for €1m paid in on 1 Jan 2020 and €2m distributed (8% hurdle, 20% carry, full catch-up):
+
+```json
+{
+  "basis": "REALISED",
+  "paidIn": 1000000.00,
+  "preferredReturn": 469947.83,
+  "distributable": 2000000.00,
+  "tiers": [
+    { "tier": "RETURN_OF_CAPITAL",      "lpAmount": 1000000.00, "gpAmount": 0 },
+    { "tier": "PREFERRED_RETURN",       "lpAmount": 469947.83,  "gpAmount": 0 },
+    { "tier": "GP_CATCH_UP",            "lpAmount": 0.00,       "gpAmount": 117486.96 },
+    { "tier": "CARRIED_INTEREST_SPLIT", "lpAmount": 330052.17,  "gpAmount": 82513.04 }
+  ],
+  "lpTotal": 1800000.00,
+  "gpCarry": 200000.00,
+  "profit": 1000000.00,
+  "effectiveCarryRate": 0.2000
+}
+```
+
+### Simplifications
+
+- Net invested capital treats distributions as returning capital first; a real fund tracks the cost of each realised investment.
+- The preferred return compounds on each contribution until the as-of date; a full LPA calculation also stops accrual on capital already returned.
+- One investment is treated as the whole fund (no fund-level aggregation or GP commitment).
+
+---
+
 ## Architecture
 
 Layered: **Controller → Service → Repository**, with a non-transactional retry/idempotency layer in front of the transactional services, and a pure (framework-free) reconciliation engine.
@@ -281,6 +349,7 @@ flowchart TD
         TRC[TransferController]
         RC[ReconciliationController]
         IC[InvestmentController]
+        FC[FeeController]
     end
 
     subgraph RELIABILITY["Retry & Idempotency (not transactional)"]
@@ -296,12 +365,14 @@ flowchart TD
         TRS[TransferService]
         RS[ReconciliationService]
         IS[InvestmentService]
+        FS[FeeService]
     end
 
     subgraph PURE["Domain logic (plain Java)"]
         P[StatementCsvParser]
         E[ReconciliationEngine]
         PC[PerformanceCalculator + Xirr]
+        FEE[ManagementFeeCalculator + WaterfallCalculator]
     end
 
     DB[("PostgreSQL<br/>schema managed by Flyway")]
@@ -316,13 +387,15 @@ flowchart TD
     RS --> P
     RS --> E
     IC --> IS --> PC
+    FC --> FS --> FEE
+    FS --> PC
     SERVICE --> DB
     ITS --> DB
 ```
 
 The retry layer is deliberately **not** `@Transactional`: after an optimistic-lock conflict the transaction is rolled back, so a retry must start a new one that re-reads fresh balances.
 
-The reconciliation engine, the CSV parser and the performance calculator have no Spring or database dependencies, so their rules are unit-tested in milliseconds.
+The reconciliation engine, the CSV parser, the performance calculator and the fee calculators have no Spring or database dependencies, so their rules are unit-tested in milliseconds.
 
 ---
 
@@ -338,6 +411,7 @@ erDiagram
     USERS ||--o{ FUND_INVESTMENTS : owns
     FUND_INVESTMENTS ||--o{ INVESTMENT_CASH_FLOWS : has
     FUND_INVESTMENTS ||--o{ INVESTMENT_VALUATIONS : has
+    FUND_INVESTMENTS ||--o| INVESTMENT_FEE_TERMS : governed_by
 
     USERS {
         bigint id PK
@@ -405,6 +479,15 @@ erDiagram
         date valuation_date "unique per investment"
         numeric nav
     }
+    INVESTMENT_FEE_TERMS {
+        bigint investment_id PK "one set per investment"
+        date investment_period_end
+        numeric investment_period_rate
+        numeric post_investment_period_rate
+        numeric hurdle_rate
+        numeric carry_rate
+        numeric catch_up_rate
+    }
 ```
 
 ### Migrations
@@ -419,6 +502,7 @@ erDiagram
 | `V6__ownership.sql` | Idempotency keys unique per user |
 | `V7__reconciliation.sql` | Saved reconciliation runs and items |
 | `V8__fund_investments.sql` | Fund investments, cash flows and valuations |
+| `V9__fee_terms.sql` | Fee terms per investment |
 
 ---
 
@@ -448,6 +532,10 @@ Base URL: `http://localhost:8080`. All endpoints except `/api/auth/**` and the A
 | `POST` | `/api/investments/{id}/valuations` | Record a NAV (one per date) | `201` |
 | `GET` | `/api/investments/{id}/valuations` | Valuations, oldest first | `200` |
 | `GET` | `/api/investments/{id}/performance?asOf=` | DPI, RVPI, TVPI, IRR, TWR (default: today) | `200` |
+| `PUT` | `/api/investments/{id}/fee-terms` | Set or replace fee terms | `200` |
+| `GET` | `/api/investments/{id}/fee-terms` | Read fee terms | `200` |
+| `GET` | `/api/investments/{id}/fees?from=&to=` | Management fee schedule by quarter | `200` |
+| `GET` | `/api/investments/{id}/waterfall?asOf=&basis=` | LP/GP split by tier, realised or accrued carry | `200` |
 
 ### Errors
 
@@ -538,6 +626,9 @@ Flyway creates and upgrades the schema on startup; Hibernate only validates it.
 | `XirrTest` | Unit | Excel's documented XIRR example, 365-day convention, losses, extreme returns |
 | `PerformanceCalculatorTest` | Unit | Multiples, NAV roll-forward, cost basis, IRR and TWR against reference values |
 | `InvestmentIntegrationTest` | Integration | Same fund through the API, past as-of dates, ordering, validation, ownership |
+| `ManagementFeeCalculatorTest` | Unit | Quarterly schedule across the investment period end, pro-rating, fee start, floors |
+| `WaterfallCalculatorTest` | Unit | Preferred return, full and partial catch-up, below hurdle, losses, no catch-up, every cent allocated |
+| `FeeIntegrationTest` | Integration | Worked examples through the API, realised vs accrued carry, validation, ownership |
 | `SecurityIntegrationTest` | Integration | No/malformed/expired/forged/foreign-issuer tokens; cross-user access |
 | `AuthIntegrationTest` | Integration | Registration, hashing, login, token contents |
 | `TransferConcurrencyTest` | Concurrency | 10 parallel transfers: exactly 5 succeed, money conserved |
@@ -551,7 +642,7 @@ Flyway creates and upgrades the schema on startup; Hibernate only validates it.
 | `FinLedgerApplicationTests` | Smoke | Application context loads |
 
 ```text
-103 tests passing
+126 tests passing
 ```
 
 A shared `DatabaseCleaner` empties every table before each test, so no test depends on which ones ran before it. (This was added after CI caught a test that only passed in Windows' alphabetical test order.)
@@ -568,6 +659,9 @@ Metrics are derived from stored events every time, never saved, so any as-of dat
 
 ### IRR like Excel, TWR like the industry
 XIRR uses Excel's convention (365-day years from the first flow) so results can be checked in a spreadsheet. Newton's method converges fast; bisection guarantees an answer when Newton doesn't. TWR uses linked Modified Dietz, the standard approximation when valuations are periodic rather than daily.
+
+### Waterfall rules in one place
+`FeeTerms` validates the cross-field rules (catch-up above carry, dates in order) when it is created, so the API, the calculators and the tests can never disagree about what valid terms are. LP totals are computed as distributable minus GP carry, so every cent is allocated even after rounding.
 
 ### Saved runs as an audit trail
 Each run stores the values it compared, not just IDs, so a past report still shows exactly what was compared even if the ledger changes later.
@@ -612,7 +706,6 @@ Schema changes are reviewed SQL files applied exactly once, in order; Hibernate 
 
 ## Roadmap
 
-- Management fee and simple carried interest calculations
 - Break workflow: mark breaks as investigated/resolved with comments
 - Observability: Actuator, Prometheus, Grafana
 - Deployment with a live demo
