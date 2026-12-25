@@ -10,12 +10,38 @@ FinLedger is a REST backend in **Java 21**, **Spring Boot** and **PostgreSQL**. 
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-19-blue)
 ![Flyway](https://img.shields.io/badge/migrations-Flyway-red)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED)
-![Tests](https://img.shields.io/badge/tests-126%20passing-success)
+![Tests](https://img.shields.io/badge/tests-136%20passing-success)
+[![Live demo](https://img.shields.io/badge/live%20demo-Render-46E3B7)](https://finledger-xmd9.onrender.com/swagger-ui.html)
+
+---
+
+## Try it live
+
+**Swagger UI:** [finledger-xmd9.onrender.com/swagger-ui.html](https://finledger-xmd9.onrender.com/swagger-ui.html)
+
+1. Open `POST /api/auth/login` → **Try it out** → log in with username `demo`, password `finledger-demo`.
+2. Copy the `accessToken` from the response, click **Authorize** at the top of the page, paste it (without "Bearer") and confirm.
+3. Try these with the demo data:
+
+| Request | What you'll see |
+|---|---|
+| `GET /api/accounts` | An Operating account (18,430.00) and a Savings account (5,000.00) |
+| `GET /api/accounts/{accountId}/reconciliations` | A saved run with 3 matched lines, a bank fee missing from the ledger and a payment missing from the statement |
+| `GET /api/investments` | *Example Buyout Fund IV*, a €2m commitment (note its `id` for the next calls) |
+| `GET /api/investments/{id}/performance?asOf=2022-06-30` | IRR ≈ 15.8%, TVPI 1.37x, DPI 0.33x, RVPI 1.03x |
+| `GET /api/investments/{id}/fees?from=2022-01-01&to=2022-12-31` | Quarterly management fees, totalling 39,999.99 |
+| `GET /api/investments/{id}/waterfall?asOf=2022-06-30&basis=HYPOTHETICAL_LIQUIDATION` | The European waterfall tiers, with GP carry of 110,000.00 |
+
+> **Heads-up:** the demo runs on a free Render instance that sleeps after about 15 minutes without traffic, so the first request can take **2–3 minutes** while it wakes up. After that it responds normally.
+> The demo user's data is reset every time the service starts, so feel free to create accounts, post transfers or upload a statement.
+
+**How it's deployed:** the same Docker image as local development runs on **Render**, against a **Neon** serverless PostgreSQL database. A `prod` profile turns off SQL logging, sizes the connection pool for the free tier, and refuses to start with the development JWT secret or one shorter than 32 bytes. The container runs as a non-root user, Render watches `/actuator/health`, and a `demo` profile seeds the data above on startup. Flyway builds the schema from scratch on first deploy. (CI tests against PostgreSQL 19; the live database runs PostgreSQL 18.)
 
 ---
 
 ## Table of Contents
 
+- [Try it live](#try-it-live)
 - [Highlights](#highlights)
 - [Features](#features)
 - [Tech Stack](#tech-stack)
@@ -48,7 +74,7 @@ FinLedger is a REST backend in **Java 21**, **Spring Boot** and **PostgreSQL**. 
 - **Safe retries.** `POST /api/transfers` accepts an `Idempotency-Key`: money moves at most once per key, even across server crashes, thanks to a fencing token on each claim.
 - **Immutable history.** Transfers are undone with compensating reversal entries, never by editing or deleting records.
 - **Secure by default.** JWT authentication on every endpoint; users only ever see their own accounts, transfers and reconciliations.
-- **Production-like testing.** All 126 tests run against a real PostgreSQL 19 container (Testcontainers), and the Flyway migrations are validated against the JPA entities on every run. GitHub Actions runs the suite on every push.
+- **Production-like testing.** All 136 tests run against a real PostgreSQL 19 container (Testcontainers), and the Flyway migrations are validated against the JPA entities on every run. GitHub Actions runs the suite on every push.
 
 ---
 
@@ -113,6 +139,7 @@ FinLedger is a REST backend in **Java 21**, **Spring Boot** and **PostgreSQL**. 
 | Testing | JUnit 5, Mockito, MockMvc, Spring Security Test, Testcontainers |
 | Containers | Docker, Docker Compose |
 | CI | GitHub Actions |
+| Hosting | Render (Docker web service), Neon (serverless PostgreSQL) |
 | Build | Maven (Maven Wrapper included) |
 
 ---
@@ -337,7 +364,7 @@ With a full catch-up, once profit is large enough the GP ends up with **exactly*
 
 ## Excel Companion
 
-[![One-page performance report](reports/report-preview.png)](reports/FinLedger-report.pdf)
+**[View the one-page report (PDF)](reports/FinLedger-report.pdf)**
 
 Two deliverables in [`reports/`](reports):
 
@@ -352,7 +379,7 @@ Two deliverables in [`reports/`](reports):
 - The **Checks** sheet looks up the API's values (`XLOOKUP`) next to Excel's own calculations and shows `OK` or `DIFF` for each; a summary cell reports *All checks pass*.
 - **Data → Refresh All** re-fetches everything for the as-of date on the Inputs sheet and re-runs every check.
 
-To use it: start the API, log in, paste the `accessToken` into `Inputs!B11`, then **Refresh All**. (The token cell is left empty in the repository.)
+To use it: log in (against the [live demo](#try-it-live) or a local instance), paste the `accessToken` into `Inputs!B11`, then **Refresh All**. `ApiBaseUrl` on the Inputs sheet points at the live demo; change it to `http://localhost:8080` to run against your own instance. (The token cell is left empty in the repository.)
 
 One detail the checks surface: a 2% fee on €2m is €40,000 a year, but the four quarterly amounts sum to **€39,999.99**, because each quarter is rounded to cents on its own. FinLedger reports the total as the sum of the rounded quarters, so a fee notice always adds up line by line.
 
@@ -664,10 +691,13 @@ Flyway creates and upgrades the schema on startup; Hibernate only validates it.
 | `TransactionHistoryIntegrationTest` | Integration | Pagination, ordering, filtering, validation |
 | `FinLedgerIntegrationTest` | Integration | Account creation and transfer end to end |
 | `TransactionServiceTest`, `TransferServiceTest` | Unit / Mockito | Business rules and ownership checks |
+| `JwtSecretGuardTest` | Unit | Production refuses the development secret and secrets shorter than 32 bytes |
+| `HealthEndpointTest` | Integration | `/actuator/health` is public and reports `UP` without details |
+| `DemoDataLoaderTest` | Integration | Demo data is seeded with the expected balances and resets cleanly on restart |
 | `FinLedgerApplicationTests` | Smoke | Application context loads |
 
 ```text
-126 tests passing
+136 tests passing
 ```
 
 A shared `DatabaseCleaner` empties every table before each test, so no test depends on which ones ran before it. (This was added after CI caught a test that only passed in Windows' alphabetical test order.)
@@ -725,6 +755,7 @@ Schema changes are reviewed SQL files applied exactly once, in order; Hibernate 
 - **Timing differences at period edges.** A transaction booked on the last day of a period that settles at the custodian a day or two later appears as `MISSING_IN_STATEMENT` for that period. Real reconciliation tools carry these forward as expected timing differences.
 - **No break workflow yet.** Breaks are reported and saved, but can't yet be marked as investigated or resolved.
 - **Single currency per transfer**, no FX.
+- **Free-tier hosting.** The live demo sleeps when idle, so the first request after a quiet period is slow.
 - **HS256 shared secret.** Fine for a single service; a multi-service setup would use RS256 with key rotation.
 
 ---
@@ -732,8 +763,7 @@ Schema changes are reviewed SQL files applied exactly once, in order; Hibernate 
 ## Roadmap
 
 - Break workflow: mark breaks as investigated/resolved with comments
-- Observability: Actuator, Prometheus, Grafana
-- Deployment with a live demo
+- Observability: Prometheus metrics and Grafana dashboards (Actuator health is already exposed)
 - A small web UI, including a reconciliation screen
 
 ---
