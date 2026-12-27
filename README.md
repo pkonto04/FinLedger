@@ -2,7 +2,7 @@
 
 **A ledger built around what fund operations care about: accurate balances, a complete audit trail, reconciliation against external statements, investment performance from cash flows, and fund fees.**
 
-FinLedger is a REST backend in **Java 21**, **Spring Boot** and **PostgreSQL**. It manages accounts, transactions, transfers and reversals, reconciles a custodian's statement against its own books (flagging every break), calculates private-markets performance (IRR, TVPI, DPI, RVPI and time-weighted return) from contributions, distributions and valuations, and works out management fees and carried interest through a European distribution waterfall. It is built to stay correct under the conditions that cause real money errors: concurrent updates, client retries, server crashes mid-request and messy input files.
+FinLedger is a **Java 21**, **Spring Boot** and **PostgreSQL** application with a web interface and a REST API. It manages accounts, transactions, transfers and reversals, reconciles a custodian's statement against its own books (flagging every break), calculates private-markets performance (IRR, TVPI, DPI, RVPI and time-weighted return) from contributions, distributions and valuations, and works out management fees and carried interest through a European distribution waterfall. It is built to stay correct under the conditions that cause real money errors: concurrent updates, client retries, server crashes mid-request and messy input files.
 
 ![CI](https://github.com/pkonto04/FinLedger/actions/workflows/ci.yml/badge.svg)
 ![Java](https://img.shields.io/badge/Java-21-orange)
@@ -10,18 +10,30 @@ FinLedger is a REST backend in **Java 21**, **Spring Boot** and **PostgreSQL**. 
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-19-blue)
 ![Flyway](https://img.shields.io/badge/migrations-Flyway-red)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED)
-![Tests](https://img.shields.io/badge/tests-136%20passing-success)
-[![Live demo](https://img.shields.io/badge/live%20demo-Render-46E3B7)](https://finledger-xmd9.onrender.com/swagger-ui.html)
+![Tests](https://img.shields.io/badge/tests-139%20passing-success)
+[![Live demo](https://img.shields.io/badge/live%20demo-Render-46E3B7)](https://finledger-xmd9.onrender.com)
 
 ---
 
 ## Try it live
 
-**Swagger UI:** [finledger-xmd9.onrender.com/swagger-ui.html](https://finledger-xmd9.onrender.com/swagger-ui.html)
+**App:** [finledger-xmd9.onrender.com](https://finledger-xmd9.onrender.com) · click **Explore the demo**, no sign-up needed
+
+| Screen | What to try |
+|---|---|
+| **Overview** | Cash across accounts, the latest reconciliation result and fund KPIs on one page |
+| **Accounts** | Credit, debit and transfer between the Operating and Savings accounts, then reverse a transfer |
+| **Reconciliation** | Click **Download a sample statement** (built from the ledger, with deliberate breaks), drop it back in and run it: matched lines, an amount mismatch, a bank fee missing from the ledger and a payment missing from the statement |
+| **Funds → Example Buyout Fund IV** | IRR 15.8%, TVPI 1.37x and the J-curve as of the latest NAV; the quarterly fee schedule (€39,999.99 for 2022); the European waterfall with €110,000.00 of GP carry |
+
+> **Heads-up:** the demo runs on a free Render instance. If it has been asleep, the first visit can take **2–3 minutes** while it starts; after that it responds normally.
+> The demo user's data is reset every time the service starts, so feel free to change anything.
+
+**Prefer the raw API?** The same data is available through [Swagger UI](https://finledger-xmd9.onrender.com/swagger-ui.html):
 
 1. Open `POST /api/auth/login` → **Try it out** → log in with username `demo`, password `finledger-demo`.
 2. Copy the `accessToken` from the response, click **Authorize** at the top of the page, paste it (without "Bearer") and confirm.
-3. Try these with the demo data:
+3. Try these:
 
 | Request | What you'll see |
 |---|---|
@@ -31,9 +43,6 @@ FinLedger is a REST backend in **Java 21**, **Spring Boot** and **PostgreSQL**. 
 | `GET /api/investments/{id}/performance?asOf=2022-06-30` | IRR ≈ 15.8%, TVPI 1.37x, DPI 0.33x, RVPI 1.03x |
 | `GET /api/investments/{id}/fees?from=2022-01-01&to=2022-12-31` | Quarterly management fees, totalling 39,999.99 |
 | `GET /api/investments/{id}/waterfall?asOf=2022-06-30&basis=HYPOTHETICAL_LIQUIDATION` | The European waterfall tiers, with GP carry of 110,000.00 |
-
-> **Heads-up:** the demo runs on a free Render instance that sleeps after about 15 minutes without traffic, so the first request can take **2–3 minutes** while it wakes up. After that it responds normally.
-> The demo user's data is reset every time the service starts, so feel free to create accounts, post transfers or upload a statement.
 
 **How it's deployed:** the same Docker image as local development runs on **Render**, against a **Neon** serverless PostgreSQL database. A `prod` profile turns off SQL logging, sizes the connection pool for the free tier, and refuses to start with the development JWT secret or one shorter than 32 bytes. The container runs as a non-root user, Render watches `/actuator/health`, and a `demo` profile seeds the data above on startup. Flyway builds the schema from scratch on first deploy. (CI tests against PostgreSQL 19; the live database runs PostgreSQL 18.)
 
@@ -50,6 +59,7 @@ FinLedger is a REST backend in **Java 21**, **Spring Boot** and **PostgreSQL**. 
 - [Reconciliation](#reconciliation)
 - [Investment Performance](#investment-performance)
 - [Fees and Carried Interest](#fees-and-carried-interest)
+- [Web UI](#web-ui)
 - [Excel Companion](#excel-companion)
 - [Architecture](#architecture)
 - [Database Design](#database-design)
@@ -69,12 +79,13 @@ FinLedger is a REST backend in **Java 21**, **Spring Boot** and **PostgreSQL**. 
 - **Reconciliation engine.** Upload a custodian statement (CSV) and FinLedger matches it line by line against the ledger, reporting matched items, amount mismatches, items missing from the ledger and items missing from the statement. Every run is saved with its items as an audit trail.
 - **Investment performance.** Record a fund commitment's capital calls, distributions and NAVs, and get DPI, RVPI, TVPI, IRR (matching Excel's XIRR) and time-weighted return as of any date, with NAV rolled forward between valuations.
 - **Fees and carried interest.** Quarterly management fee schedules (committed capital during the investment period, net invested capital afterwards) and a European waterfall (return of capital, 8% preferred return, GP catch-up, 80/20 split), on realised cash or as if liquidated at NAV for accrued carry.
+- **A web app, not just an API.** A responsive interface for every feature, with a one-click demo login, a hand-drawn SVG J-curve, light and dark themes and full keyboard support, written in plain JavaScript with no framework or build step.
 - **Verified in Excel.** A companion workbook pulls performance, fees and the waterfall from the API with Power Query, recalculates every figure with Excel's own formulas (XIRR, SUMIFS, SUMPRODUCT) and flags any difference. All checks pass; a one-page report is generated from the same live data.
 - **Concurrency-safe balances.** A test fires 10 simultaneous transfers at an account that can only afford 5. Before the fix, all 10 succeeded and €1,000 left an account holding €500. With optimistic locking and automatic retry, exactly 5 succeed and the books always balance.
 - **Safe retries.** `POST /api/transfers` accepts an `Idempotency-Key`: money moves at most once per key, even across server crashes, thanks to a fencing token on each claim.
 - **Immutable history.** Transfers are undone with compensating reversal entries, never by editing or deleting records.
 - **Secure by default.** JWT authentication on every endpoint; users only ever see their own accounts, transfers and reconciliations.
-- **Production-like testing.** All 136 tests run against a real PostgreSQL 19 container (Testcontainers), and the Flyway migrations are validated against the JPA entities on every run. GitHub Actions runs the suite on every push.
+- **Production-like testing.** All 139 tests run against a real PostgreSQL 19 container (Testcontainers), and the Flyway migrations are validated against the JPA entities on every run. GitHub Actions runs the suite on every push.
 
 ---
 
@@ -135,6 +146,7 @@ FinLedger is a REST backend in **Java 21**, **Spring Boot** and **PostgreSQL**. 
 | Auth | OAuth2 Resource Server (Nimbus JWT), BCrypt |
 | Persistence | Hibernate 7, PostgreSQL 19 |
 | Migrations | Flyway |
+| Frontend | Plain JavaScript (ES modules), CSS custom properties, SVG; served by Spring Boot, no build step |
 | API Documentation | springdoc-openapi / Swagger UI |
 | Testing | JUnit 5, Mockito, MockMvc, Spring Security Test, Testcontainers |
 | Containers | Docker, Docker Compose |
@@ -156,11 +168,13 @@ docker compose up --build
 
 | Service | Address |
 |---|---|
-| API | http://localhost:8080 |
+| Web app and API | http://localhost:8080 |
 | Swagger UI | http://localhost:8080/swagger-ui.html |
 | PostgreSQL | `localhost:5433` (user `postgres`, password `postgres`) |
 
 PostgreSQL is exposed on **5433** so it does not clash with a locally installed PostgreSQL. Flyway creates the schema on first start.
+
+The **Explore the demo** button needs the demo user, which the `demo` profile creates. Locally, either register your own user on the login page, or add `SPRING_PROFILES_ACTIVE: demo` to the app service's `environment` in `docker-compose.yaml`.
 
 ```bash
 docker compose up -d       # run in the background
@@ -362,6 +376,29 @@ With a full catch-up, once profit is large enough the GP ends up with **exactly*
 
 ---
 
+## Web UI
+
+The interface lives in [`src/main/resources/static`](src/main/resources/static) and is served by the same Spring Boot application, so there is one deployment, one URL and no CORS setup. It talks to the API exactly like any other client: a JWT from the login endpoint, then the documented REST calls.
+
+| Screen | What it does |
+|---|---|
+| Login | One-click demo login, registration, and a notice when a sleeping server is waking up |
+| Overview | Cash by currency, the latest reconciliation result, accounts and funds at a glance |
+| Accounts | Balances, paginated and filterable history, credit, debit, transfer and reversal |
+| Reconciliation | Drag-and-drop statement upload, a sample statement generated from the ledger, saved runs, and a report with breaks listed first |
+| Funds | Performance KPIs and the J-curve as of any date, cash flows and valuations, fee terms and schedule, and the carry waterfall on either basis |
+
+**Design principles**
+
+- **Numbers first.** Amounts use tabular figures and are right-aligned so decimals line up; all formatting goes through one module, so money looks the same everywhere.
+- **Colour means something.** One accent colour for actions; green, amber and red only for matched, warning and break.
+- **Every state is designed.** Loading skeletons, empty states that say what to do next, errors with a retry button, and forms that keep what you typed when the server rejects it.
+- **Accessible.** WCAG AA contrast in light and dark themes, visible focus, keyboard navigation (including the WAI-ARIA tabs pattern) and reduced motion when the system asks for it.
+- **Safe by construction.** API data is never inserted as HTML, so it can't inject markup; transfers carry an idempotency key, so a double click can't move money twice.
+- **Calculations stay on the server.** The UI formats what the API returns and never recomputes balances, returns or fees.
+
+---
+
 ## Excel Companion
 
 **[View the one-page report (PDF)](reports/FinLedger-report.pdf)**
@@ -391,7 +428,7 @@ Layered: **Controller → Service → Repository**, with a non-transactional ret
 
 ```mermaid
 flowchart TD
-    Client["Client<br/>Swagger UI / .http file / curl"]
+    Client["Client<br/>Web UI / Swagger UI / Excel / curl"]
     SEC["Spring Security<br/>JWT validation"]
 
     subgraph API["Controllers"]
@@ -694,10 +731,11 @@ Flyway creates and upgrades the schema on startup; Hibernate only validates it.
 | `JwtSecretGuardTest` | Unit | Production refuses the development secret and secrets shorter than 32 bytes |
 | `HealthEndpointTest` | Integration | `/actuator/health` is public and reports `UP` without details |
 | `DemoDataLoaderTest` | Integration | Demo data is seeded with the expected balances and resets cleanly on restart |
+| `StaticUiTest` | Integration | UI files are public; the API still requires a token |
 | `FinLedgerApplicationTests` | Smoke | Application context loads |
 
 ```text
-136 tests passing
+139 tests passing
 ```
 
 A shared `DatabaseCleaner` empties every table before each test, so no test depends on which ones ran before it. (This was added after CI caught a test that only passed in Windows' alphabetical test order.)
@@ -708,6 +746,9 @@ A shared `DatabaseCleaner` empties every table before each test, so no test depe
 
 ### Conservative reconciliation
 Matching by reference first, then by exact amount within a settlement window, and never pairing different amounts without a reference. False matches hide problems; flagged breaks are cheap to check. The engine is pure and deterministic: the same inputs always produce the same report.
+
+### A web UI without a framework
+The interface is plain JavaScript modules served as static files by Spring Boot. There's no Node toolchain, no build step and no second deployment, and the whole UI is small enough to read in an afternoon. A small helper builds every element through the DOM API instead of HTML strings, which rules out markup injection from API data.
 
 ### Performance calculated on request
 Metrics are derived from stored events every time, never saved, so any as-of date (including past ones) gives a consistent answer, and correcting an event corrects every report.
@@ -764,7 +805,7 @@ Schema changes are reviewed SQL files applied exactly once, in order; Hibernate 
 
 - Break workflow: mark breaks as investigated/resolved with comments
 - Observability: Prometheus metrics and Grafana dashboards (Actuator health is already exposed)
-- A small web UI, including a reconciliation screen
+- Break workflow in the UI: resolve breaks with comments from the reconciliation report
 
 ---
 
